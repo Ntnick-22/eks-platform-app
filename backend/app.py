@@ -46,7 +46,8 @@ def inject_faults():
         return None
     if FAULT_LATENCY_SECONDS:
         time.sleep(FAULT_LATENCY_SECONDS)
-    if FAULT_ERROR_RATE and random.random() < FAULT_ERROR_RATE:
+    # S311: a dice roll for fault injection, not a secret: no cryptographic randomness needed
+    if FAULT_ERROR_RATE and random.random() < FAULT_ERROR_RATE:  # noqa: S311
         return jsonify({"error": "Injected fault"}), 500
     return None
 
@@ -84,11 +85,17 @@ def get_connection():
     return psycopg2.connect(**DB_CONFIG)
 
 
+# Startup wait for the database: 30 attempts x 2 s = ~60 s. Must stay below the chart's
+# startupProbe budget (gitops helm-charts/backend: 18 x 5 s = 90 s), or Kubernetes kills the pod first.
+DB_CONNECT_ATTEMPTS = 30
+DB_CONNECT_RETRY_SECONDS = 2
+
+
 def init_db():
     # Retry only "can't reach the database yet" (RDS or the compose db still starting). Anything
     # else, or still unreachable after ~60 s, is raised: the task crashes at startup and the circuit
     # breaker rolls the deploy back, instead of running with no users table.
-    for attempt in range(30):
+    for attempt in range(DB_CONNECT_ATTEMPTS):
         try:
             with get_connection() as conn:
                 with conn.cursor() as cur:
@@ -104,9 +111,9 @@ def init_db():
                 conn.commit()
             return
         except psycopg2.OperationalError:
-            if attempt == 29:
+            if attempt == DB_CONNECT_ATTEMPTS - 1:  # the last attempt failed too: give up
                 raise
-            time.sleep(2)
+            time.sleep(DB_CONNECT_RETRY_SECONDS)
 
 
 init_db()
@@ -223,4 +230,6 @@ def delete_user(user_id):
 
 
 if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=8000)
+    # S104: in a container 0.0.0.0 is required (127.0.0.1 is unreachable from outside it);
+    # who may connect is decided by the NetworkPolicy and the ALB, not by the bind address
+    app.run(host="0.0.0.0", port=8000)  # noqa: S104
