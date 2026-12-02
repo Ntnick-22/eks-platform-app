@@ -71,6 +71,12 @@ jobs:
       - name: Check formatting (ruff format)
         run: ruff format --check --diff .
 
+      # Known vulnerabilities (PyPI advisory DB / OSV) in what the image ships: requirements.txt
+      # and everything it pulls in (Werkzeug, Jinja2, ...), not the dev tools. Fails on any finding;
+      # to accept one that cannot affect us, add --ignore-vuln <ID> here with the reason.
+      - name: Audit dependencies (pip-audit)
+        run: pip-audit -r requirements.txt --progress-spinner off
+
       # Against a real Postgres (no mocks): SQL typos and constraint errors only show up there.
       # Coverage gate: untested code fails the build (93% on 2026-10-24; gate 90 leaves headroom).
       - name: Run tests (with coverage gate)
