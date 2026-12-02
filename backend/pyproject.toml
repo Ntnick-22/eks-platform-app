@@ -12,4 +12,11 @@ select = [
   "SIM",            # simplifications (e.g. combined with statements)
   "BLE",            # no blind "except Exception"
   "RUF",            # ruff's own checks (e.g. stale noqa comments)
+  "S",              # flake8-bandit: security (SQL injection, shell=True, hardcoded secrets, ...)
+  "PL",             # pylint rules (reimplemented in ruff: one tool instead of two)
 ]
+
+[tool.ruff.lint.per-file-ignores]
+# pytest is built on assert (S101 only matters in app code, where "python -O" strips asserts);
+# HTTP status codes in tests read better as 200/404 than as named constants (PLR2004)
+"tests/*" = ["S101", "PLR2004"]
