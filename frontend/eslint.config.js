@@ -6,7 +6,7 @@ import { defineConfig, globalIgnores } from "eslint/config";
 import globals from "globals";
 
 export default defineConfig([
-  globalIgnores(["dist"]), // vite build output, not source
+  globalIgnores(["dist", "coverage"]), // build output and test coverage reports, not source
   {
     files: ["**/*.{js,jsx}"],
     extends: [
