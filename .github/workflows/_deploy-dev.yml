@@ -38,7 +38,7 @@ jobs:
       # Own short-lived credentials, only to resolve the ECR registry URI: a job output carrying
       # the (masked) account ID would be dropped by GitHub
       - name: Configure AWS credentials (OIDC)
-        uses: aws-actions/configure-aws-credentials@v6
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
         with:
           role-to-assume: ${{ secrets.AWS_APP_CI_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
@@ -52,7 +52,7 @@ jobs:
           echo "uri=${ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com/myeks/${{ inputs.app }}" >> "$GITHUB_OUTPUT"
 
       # Write deploy key: can push to the gitops repo only (no access to anything else)
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ${{ env.GITOPS_REPO }}
           ssh-key: ${{ secrets.GITOPS_DEPLOY_KEY }}
