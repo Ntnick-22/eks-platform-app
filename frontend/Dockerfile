@@ -17,7 +17,10 @@ RUN npm run build
 
 # Stage 2: serve the static build. nginx-unprivileged runs as uid 101 on port 8080 and writes
 # only to /tmp, so it works with the pod's runAsNonRoot + readOnlyRootFilesystem + drop ALL.
-FROM nginxinc/nginx-unprivileged:1.30-alpine
+# Mainline (1.31), not stable (1.30): nginx recommends mainline, it gets fixes first, and
+# stable 1.30.6 carried 4 critical CVEs with no rebuilt image (Dec 2026). nginx comes from
+# nginx.org's repo, so the apk upgrade below cannot patch nginx itself, only Alpine packages.
+FROM nginxinc/nginx-unprivileged:1.31-alpine
 
 # Pull in Alpine security fixes released since the image was last rebuilt (Trivy gate in CI)
 USER root
