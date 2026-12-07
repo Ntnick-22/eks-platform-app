@@ -33,13 +33,13 @@ jobs:
           --health-timeout 5s
           --health-retries 10
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0 # full history: Sonar uses git blame to tell new code from old
 
       # Coverage reports for Sonar. The pass/fail coverage gate stays in backend.yml; here the
       # tests only produce the report (a failing test still fails this job).
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
           cache: pip
@@ -54,7 +54,7 @@ jobs:
           pip install --require-hashes --only-binary :all: -r requirements-dev.txt
           pytest --cov=app --cov-report=xml:coverage.xml
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22" # same major as the node:22-alpine build stage
           cache: npm

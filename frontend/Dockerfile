@@ -5,7 +5,10 @@ WORKDIR /app
 
 COPY package.json package-lock.json ./
 
-RUN npm ci
+# --ignore-scripts: no dependency's install script (pre/post-install) runs during the build,
+# the way hijacked npm packages usually attack. None of ours needs one: the only package that
+# declares a script is fsevents, macOS-only and not even installed on Linux.
+RUN npm ci --ignore-scripts
 
 COPY . .
 
