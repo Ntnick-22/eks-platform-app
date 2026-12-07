@@ -32,8 +32,10 @@ export const api = {
       },
       body: JSON.stringify(payload)
     }),
+  // encodeURIComponent: the id can only ever be one path segment ("../admin" becomes
+  // "..%2Fadmin"), so a value can never redirect the call to another endpoint
   deleteUser: (id) =>
-    request(`/api/users/${id}`, {
+    request(`/api/users/${encodeURIComponent(id)}`, {
       method: "DELETE"
     })
 };

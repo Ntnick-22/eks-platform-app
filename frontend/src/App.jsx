@@ -71,9 +71,11 @@ export default function App() {
 
   // First load. State is only set in the async callback, never synchronously in the effect body,
   // and not at all if the component unmounted meanwhile (or React's StrictMode re-ran the effect).
+  // `void`: not awaited on purpose (an effect cannot be async). It never rejects: fetchDashboard
+  // catches every error itself and returns the "API Offline" state instead.
   useEffect(() => {
     let ignore = false;
-    fetchDashboard().then((data) => {
+    void fetchDashboard().then((data) => {
       if (ignore) return;
       setHealth(data.health);
       if (data.stats) setStats(data.stats);
@@ -155,16 +157,20 @@ export default function App() {
           <p className="muted">Add a user and save it through the backend API.</p>
 
           <form onSubmit={handleSubmit}>
-            <label>Name</label>
+            {/* htmlFor ↔ id links each label to its field: screen readers announce "Name",
+                and clicking the label focuses the field */}
+            <label htmlFor="name">Name</label>
             <input
+              id="name"
               value={form.name}
               onChange={(event) => setForm({ ...form, name: event.target.value })}
               placeholder="Your name"
               required
             />
 
-            <label>Email</label>
+            <label htmlFor="email">Email</label>
             <input
+              id="email"
               value={form.email}
               onChange={(event) => setForm({ ...form, email: event.target.value })}
               type="email"
@@ -172,8 +178,9 @@ export default function App() {
               required
             />
 
-            <label>Role</label>
+            <label htmlFor="role">Role</label>
             <select
+              id="role"
               value={form.role}
               onChange={(event) => setForm({ ...form, role: event.target.value })}
             >

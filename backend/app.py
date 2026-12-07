@@ -7,7 +7,11 @@ from flask import Flask, g, jsonify, request
 from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, generate_latest
 from psycopg2.extras import RealDictCursor
 
-app = Flask(__name__)
+# No CSRF protection, on purpose (Sonar S4502). CSRF abuses the cookie a browser sends
+# automatically; this API has no login, session or cookie to abuse. It also only accepts JSON
+# bodies (get_json) and sends no CORS headers, so browsers block cross-site JSON/DELETE calls.
+# Revisit if cookie-based auth is ever added.
+app = Flask(__name__)  # NOSONAR
 
 # Prometheus metrics, scraped from /metrics (ServiceMonitor in the gitops chart). Labelled by the
 # route template (/api/users), never the raw URL: one series per endpoint, not per request path.
@@ -230,6 +234,7 @@ def delete_user(user_id):
 
 
 if __name__ == "__main__":
-    # S104: in a container 0.0.0.0 is required (127.0.0.1 is unreachable from outside it);
-    # who may connect is decided by the NetworkPolicy and the ALB, not by the bind address
-    app.run(host="0.0.0.0", port=8000)  # noqa: S104
+    # S104 (ruff) / S8392 (Sonar): in a container 0.0.0.0 is required (127.0.0.1 is unreachable
+    # from outside it); who may connect is decided by the NetworkPolicy and the ALB, not by the
+    # bind address. Local dev server only: production runs gunicorn (Dockerfile CMD).
+    app.run(host="0.0.0.0", port=8000)  # noqa: S104  # NOSONAR
