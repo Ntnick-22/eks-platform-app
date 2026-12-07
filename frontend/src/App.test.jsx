@@ -62,8 +62,11 @@ describe("register form", () => {
     render(<App />);
     await screen.findByText("API OK | DB connected");
 
-    await userEvent.type(screen.getByPlaceholderText("Your name"), "Su Placeholder");
-    await userEvent.type(screen.getByPlaceholderText("student@example.com"), "su@example.com");
+    // Fields found by their label, like a user (or a screen reader) finds them: this fails if
+    // a <label htmlFor> is not linked to its field's id
+    await userEvent.type(screen.getByLabelText("Name"), "Su Placeholder");
+    await userEvent.type(screen.getByLabelText("Email"), "su@example.com");
+    await userEvent.selectOptions(screen.getByLabelText("Role"), "DevOps Engineer");
     await userEvent.click(screen.getByRole("button", { name: /register/i }));
 
     expect(await screen.findByText("Registration successful")).toBeInTheDocument();
@@ -71,7 +74,7 @@ describe("register form", () => {
     expect(JSON.parse(options.body)).toMatchObject({
       name: "Su Placeholder",
       email: "su@example.com",
-      role: "Student",
+      role: "DevOps Engineer",
     });
   });
 
@@ -83,10 +86,29 @@ describe("register form", () => {
     render(<App />);
     await screen.findByText("API OK | DB connected");
 
-    await userEvent.type(screen.getByPlaceholderText("Your name"), "Aung Test");
-    await userEvent.type(screen.getByPlaceholderText("student@example.com"), "aung.test@example.com");
+    await userEvent.type(screen.getByLabelText("Name"), "Aung Test");
+    await userEvent.type(screen.getByLabelText("Email"), "aung.test@example.com");
     await userEvent.click(screen.getByRole("button", { name: /register/i }));
 
     expect(await screen.findByText("This email is already registered")).toBeInTheDocument();
+  });
+});
+
+describe("users list", () => {
+  it("deletes a user with DELETE /api/users/<id>", async () => {
+    const fetchMock = mockApi({
+      ...healthyApi,
+      "DELETE /api/users/1": { body: { message: "User deleted successfully" } },
+    });
+    render(<App />);
+    await screen.findByText("Aung Test");
+
+    // First row = user id 1 (Aung Test)
+    await userEvent.click(screen.getAllByRole("button", { name: /delete/i })[0]);
+
+    // The id goes into the path encoded (encodeURIComponent), so it stays one path segment
+    await vi.waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith("/api/users/1", { method: "DELETE" }),
+    );
   });
 });
