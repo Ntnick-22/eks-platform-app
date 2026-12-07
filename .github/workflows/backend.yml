@@ -61,8 +61,12 @@ jobs:
             backend/requirements.txt
             backend/requirements-dev.txt
 
+      # Hash-locked (requirements-dev.txt is generated from requirements-dev.in, see
+      # requirements.in): exact versions incl. sub-dependencies, each file checked by SHA-256.
+      # Wheels only, so no package's setup script runs.
       - name: Install dependencies
-        run: pip install -r requirements-dev.txt
+        run: |
+          pip install --require-hashes --only-binary :all: -r requirements-dev.txt
 
       # Cheapest checks first: a lint or formatting problem fails in seconds
       - name: Lint (ruff check)
