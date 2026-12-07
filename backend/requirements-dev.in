@@ -1,0 +1,10 @@
+# Test-only dependencies: installed in CI's test jobs, never in the production image.
+# Edit THIS file, then regenerate requirements-dev.txt (command in requirements.in).
+# Runtime packages too (the tests import the app), constrained to the exact versions locked
+# in requirements.txt: tests run against what production runs.
+-r requirements.in
+-c requirements.txt
+pytest==8.3.3
+pytest-cov==7.1.0 # coverage gate in CI (--cov-fail-under)
+ruff==0.17.0
+pip-audit==2.10.1 # known vulnerabilities in requirements.txt (CI test job)

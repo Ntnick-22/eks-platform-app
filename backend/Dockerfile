@@ -12,7 +12,11 @@ WORKDIR /app
 
 COPY requirements.txt .
 
-RUN pip install --no-cache-dir -r requirements.txt
+# requirements.txt is a lock (generated from requirements.in): every package, sub-dependencies
+# too, at an exact version with its SHA-256 hashes. --require-hashes: pip refuses any file
+# whose hash does not match (a tampered or re-uploaded package). --only-binary: wheels only,
+# so no package's setup script runs during the build.
+RUN pip install --no-cache-dir --require-hashes --only-binary :all: -r requirements.txt
 
 COPY app.py .
 
