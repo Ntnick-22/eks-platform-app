@@ -24,6 +24,11 @@ env:
   # (# vX.Y.Z) for humans and Dependabot. Never a tag (@v6): tags can be moved.
   TRIVY_IMAGE: aquasec/trivy:0.75.0@sha256:af6acf9a6b85dfe389a1941505c0ce9efef52a4719635e1a962f022a3d855daa
   HADOLINT_IMAGE: hadolint/hadolint:v2.15.1@sha256:32dac94127fd60b7b7e3fbfc65e1383b9b5e25c9bfd7b8536de7a539fe68a12d
+  # Image signing (ADR-0015): keyless cosign. The only signer we accept is THIS workflow on main;
+  # Kyverno's verifyImages policy in the gitops repo checks the same identity.
+  COSIGN_VERSION: v3.1.6
+  SIGNER_IDENTITY: https://github.com/Ntnick-22/eks-platform-app/.github/workflows/frontend.yml@refs/heads/main
+  SIGNER_ISSUER: https://token.actions.githubusercontent.com
 
 jobs:
   test:
@@ -127,6 +132,7 @@ jobs:
       # The image that passed every check above is retagged, never rebuilt
       - name: Push to ECR
         if: github.ref == 'refs/heads/main'
+        id: push
         run: |
           REPO="${{ steps.ecr.outputs.registry }}/$ECR_REPOSITORY"
           TAG="${{ steps.meta.outputs.tag }}"
@@ -136,6 +142,60 @@ jobs:
             docker tag "frontend:$TAG" "$REPO:$TAG"
             docker push "$REPO:$TAG"
           fi
+          # Sign the digest ECR stores, never the tag: a signature is bound to exact content
+          DIGEST=$(aws ecr describe-images --repository-name "$ECR_REPOSITORY" \
+            --image-ids imageTag="$TAG" --query 'imageDetails[0].imageDigest' --output text)
+          echo "ref=$REPO@$DIGEST" >> "$GITHUB_OUTPUT"
+
+      - name: Install cosign
+        if: github.ref == 'refs/heads/main'
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: ${{ env.COSIGN_VERSION }}
+
+      # Keyless: cosign trades this job's GitHub OIDC token (id-token: write) for a 10-minute
+      # Fulcio certificate naming this workflow, signs, and logs the signature in the public Rekor
+      # log. No key to store, leak or rotate. Default Sigstore bundle format (OCI referrers):
+      # Kyverno 1.19 verifies attestations only in this format, not the legacy .sig/.att tags.
+      # SBOM: CycloneDX list of every package in the image, from the image that passed the
+      # checks above, attached as a signed attestation (proof it describes exactly this digest).
+      # A re-run of the same commit finds the image already signed and changes nothing.
+      - name: Sign the image and attest its SBOM (cosign keyless)
+        if: github.ref == 'refs/heads/main'
+        env:
+          REF: ${{ steps.push.outputs.ref }}
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          if cosign verify "$REF" --certificate-identity "$SIGNER_IDENTITY" \
+               --certificate-oidc-issuer "$SIGNER_ISSUER" > /dev/null 2>&1; then
+            echo "$REF is already signed, nothing to do"
+            exit 0
+          fi
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$RUNNER_TEMP:/out" \
+            "$TRIVY_IMAGE" image --format cyclonedx --output /out/sbom.cdx.json --no-progress \
+            "frontend:$TAG"
+          cosign sign --yes "$REF"
+          cosign attest --yes --type cyclonedx --predicate "$RUNNER_TEMP/sbom.cdx.json" "$REF"
+
+      # Prove it the way the cluster will: signature AND SBOM attestation, from THIS identity only.
+      # A step that "succeeded" without a usable signature fails the job here, not in Kyverno.
+      # An SBOM with 0 components is valid CycloneDX but useless (e.g. Trivy found no package
+      # database), so it fails too: silence is not success.
+      - name: Verify signature and SBOM attestation
+        if: github.ref == 'refs/heads/main'
+        env:
+          REF: ${{ steps.push.outputs.ref }}
+        run: |
+          set -o pipefail # a failing cosign must fail the step, not feed jq an empty pipe
+          cosign verify "$REF" --certificate-identity "$SIGNER_IDENTITY" \
+            --certificate-oidc-issuer "$SIGNER_ISSUER" > /dev/null
+          cosign verify-attestation "$REF" --type cyclonedx \
+            --certificate-identity "$SIGNER_IDENTITY" --certificate-oidc-issuer "$SIGNER_ISSUER" \
+            | jq -r '.payload' | base64 -d > "$RUNNER_TEMP/attested.json"
+          jq -e '.predicate.components | length > 0' "$RUNNER_TEMP/attested.json" > /dev/null \
+            || { echo "::error::the attested SBOM lists no components"; exit 1; }
+          jq -r '"SBOM attested: \(.predicate.components | length) components, subject \(.subject[0].digest.sha256[0:12])"' \
+            "$RUNNER_TEMP/attested.json"
 
   deploy-dev:
     needs: image
