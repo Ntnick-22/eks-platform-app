@@ -185,13 +185,26 @@ jobs:
         if: github.ref == 'refs/heads/main'
         env:
           REF: ${{ steps.push.outputs.ref }}
+        # Retries: ECR's referrers list is eventually consistent. On 2026-12-08 a verify run one
+        # second after the attest found "no signatures"; the same check passed minutes later.
         run: |
           set -o pipefail # a failing cosign must fail the step, not feed jq an empty pipe
-          cosign verify "$REF" --certificate-identity "$SIGNER_IDENTITY" \
-            --certificate-oidc-issuer "$SIGNER_ISSUER" > /dev/null
-          cosign verify-attestation "$REF" --type cyclonedx \
-            --certificate-identity "$SIGNER_IDENTITY" --certificate-oidc-issuer "$SIGNER_ISSUER" \
-            | jq -r '.payload' | base64 -d > "$RUNNER_TEMP/attested.json"
+          verify() {
+            cosign verify "$REF" --certificate-identity "$SIGNER_IDENTITY" \
+              --certificate-oidc-issuer "$SIGNER_ISSUER" > /dev/null &&
+            cosign verify-attestation "$REF" --type cyclonedx \
+              --certificate-identity "$SIGNER_IDENTITY" --certificate-oidc-issuer "$SIGNER_ISSUER" \
+              > "$RUNNER_TEMP/attestation.json"
+          }
+          for attempt in 1 2 3 4 5; do
+            verify 2> "$RUNNER_TEMP/verify.err" && break
+            if [ "$attempt" -eq 5 ]; then cat "$RUNNER_TEMP/verify.err"; exit 1; fi
+            echo "Not visible in ECR yet (attempt $attempt of 5), retrying in 10 s"
+            sleep 10
+          done
+          # One line per attestation (a re-signed image has several): check the first
+          head -n 1 "$RUNNER_TEMP/attestation.json" | jq -r '.payload' | base64 -d \
+            > "$RUNNER_TEMP/attested.json"
           jq -e '.predicate.components | length > 0' "$RUNNER_TEMP/attested.json" > /dev/null \
             || { echo "::error::the attested SBOM lists no components"; exit 1; }
           jq -r '"SBOM attested: \(.predicate.components | length) components, subject \(.subject[0].digest.sha256[0:12])"' \
