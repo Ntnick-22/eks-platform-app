@@ -41,7 +41,8 @@ flowchart LR
 2. **Merge to `main`:** the image is built once for arm64, scanned, started with Kubernetes'
    security flags, pushed to ECR, **signed**, and its new tag is committed to the gitops repo.
 3. **Argo CD** notices the commit and deploys it to `dev`. Promotion to `prod` is a reviewed
-   commit too, released as a **canary** (backend) or **blue-green** switch (frontend).
+   commit too: the backend is released as a **canary**, the frontend as a **blue-green** switch
+   (in `dev`; `prod` still uses a rolling update).
 
 ## The application
 
@@ -106,8 +107,13 @@ and the frontend image only if `frontend.yml` did.
 
 **In the cluster (GitOps with Argo CD)**
 - App-of-apps plus an **ApplicationSet** generating `dev` and `prod` from one chart.
-- **Argo Rollouts**: backend **canary** with automatic rollback when the Prometheus analysis (error
-  rate, latency) fails; frontend **blue-green** switch over ALB weights.
+- **Argo Rollouts**: backend **canary** with no human in the loop: a dark canary on synthetic load,
+  then 20% of users for a 5-minute bake (error rate, p95 latency, pod restarts and firing alerts
+  checked every 30 s), 50%, 100%. Any failed check rolls back automatically; a check without
+  data pauses the release for a human. Frontend **blue-green** (on in `dev`): all new pods start
+  at 0% traffic and are checked (page, client route and the exact JS file that page asks for),
+  then the ALB moves 100% in one switch, so a page and its assets always come from the same
+  version.
 - **Kyverno** policies: images only from our ECR, no `latest` tag, non-root, resource requests,
   and **signed images with an SBOM**. Checked offline in CI against every rendered chart,
   including a negative test.
@@ -157,6 +163,9 @@ Tests: `pytest` in `backend/` (needs a PostgreSQL, see `tests/conftest.py`) and 
 **Done:** everything described above.
 
 **Next**
+- Frontend **blue-green in `prod`**: the switch from the rolling update keeps the old ALB
+  target group for one more commit (in `dev` it was deleted at once and gave ~7 s of
+  intermittent 503s while the ALB nodes picked up the new rule).
 - Kyverno signature policy from **Audit to Enforce**: after confirming ECR keeps signatures past
   its 7-day untagged-image cleanup and promoting signed images to `prod`, then pin pods to the
   verified digest.
@@ -175,5 +184,7 @@ This is a lab with a lab budget. In production I would add:
 - **On-demand capacity** next to Spot, and nodes spread over at least two AZs.
 - **Authentication on the API** (today anyone who can reach it can add or delete users).
 - Connection pooling (or RDS Proxy) and Performance Insights.
+- The frontend's static files on **S3 + CloudFront**, keeping old asset versions, instead of
+  nginx pods.
 - Long-lived environments, not daily rebuilds; the rebuild discipline stays useful for disaster
   recovery drills.
