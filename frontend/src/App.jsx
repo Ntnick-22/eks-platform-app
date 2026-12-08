@@ -235,7 +235,7 @@ export default function App() {
         </div>
       </section>
 
-      <div className="footer">Browser → ALB → frontend (static, blue-green releases) · /api → backend → PostgreSQL</div>
+      <div className="footer">Browser → ALB → frontend (static, blue-green with ping-pong) · /api → backend → PostgreSQL</div>
     </main>
   );
 }
