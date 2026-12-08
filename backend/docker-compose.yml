@@ -19,7 +19,7 @@ services:
       - backend-network
 
   db:
-    image: postgres:16-alpine
+    image: postgres:17-alpine # same major version as CI, dev (postgres-dev) and RDS
     container_name: backend-db
     environment:
       POSTGRES_DB: ${POSTGRES_DB}
