@@ -18,7 +18,7 @@ COPY requirements.txt .
 # so no package's setup script runs during the build.
 RUN pip install --no-cache-dir --require-hashes --only-binary :all: -r requirements.txt
 
-COPY app.py .
+COPY app.py platform_stats.py ./
 
 USER appuser
 
