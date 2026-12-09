@@ -96,7 +96,7 @@
   .badge.show { opacity: 1; }
   .ripple { fill: none; stroke: var(--amber); stroke-width: 2; opacity: 0; }
   .ripple.go { animation: rip 1s ease-out; }
-  @keyframes rip { 0% { r: 6; opacity: 1; } 100% { r: 44; opacity: 0; } }
+  @keyframes rip { 0% { r: 6px; opacity: 1; } 100% { r: 44px; opacity: 0; } }
   .moon { opacity: 0; transition: opacity 1s; }
   .moon.show { opacity: 1; }
 
@@ -600,7 +600,7 @@
         <label class="field"><span>you are</span><select id="fRole"><option>Recruiter</option><option>Engineer</option><option>Student</option><option>Just curious</option></select></label>
         <label class="field"><span>message <em class="count" id="fCount">0 / 200</em></span><textarea id="fMsg" maxlength="200" placeholder="What did you think of the platform?"></textarea></label>
         <label class="field" id="fReplyWrap" style="display:none"><span>reply-to email (optional, only sent to me)</span><input id="fReply" type="email" maxlength="120" placeholder="you@example.com"></label>
-        <input class="hp" id="fHp" tabindex="-1" aria-hidden="true" placeholder="leave empty">
+        <input class="hp" id="fHp" tabindex="-1" aria-hidden="true" aria-label="Leave this field empty" autocomplete="off" placeholder="leave empty">
         <button class="btn on" type="submit" id="fSend">Post to the wall</button>
         <div class="fine" id="fFine">Public messages wait for approval. No flags, no tracking. Spam protection: rate limit + hidden honeypot field.</div>
       </form>
@@ -640,13 +640,13 @@
 <div class="toast" id="toast"><b id="toastT"></b><p id="toastD"></p></div>
 
 <div class="pal-shade" id="palShade"></div>
-<div class="pal" id="pal"><input id="palIn" placeholder=":scenario   (type to filter, ↑↓, enter)" autocomplete="off"><ul id="palList"></ul></div>
+<div class="pal" id="pal"><input id="palIn" aria-label="Command palette" placeholder=":scenario   (type to filter, ↑↓, enter)" autocomplete="off"><ul id="palList"></ul></div>
 
 <div class="shade" id="shade"></div>
 <aside class="drawer" id="drawer">
   <button class="btn close" id="exClose">✕ Close</button>
   <div class="eyebrow" id="exEyebrow"></div>
-  <h2 id="exTitle"></h2>
+  <h2 id="exTitle">Details</h2>
   <div class="why" id="exWhy"></div>
   <div id="exScene"></div>
   <div class="ex-cap"><b id="exCapT"></b><span id="exCapD"></span></div>
@@ -1431,7 +1431,7 @@ const EX = {
     </svg>`,
     async run(my, cap) {
       const s = (id) => document.getElementById(id);
-      for (;;) {
+      while (my === exGen) {
         s('fxA').setAttribute('stroke', BLUE); s('fxB').setAttribute('stroke', '#263d64'); s('fxDotB').setAttribute('opacity', 0);
         ['fxP1', 'fxP2'].forEach((p) => s(p).setAttribute('opacity', 1)); ['fxG1', 'fxG2'].forEach((p) => s(p).setAttribute('opacity', 0));
         s('fxChk').setAttribute('opacity', 0); s('fxW').textContent = 'ping 100 · pong 0';
@@ -1479,7 +1479,7 @@ const EX = {
       const setW = (w) => { s('bxW').setAttribute('width', 660 * w / 100); s('bxWt').textContent = `canary ${w}%`; s('bxB').setAttribute('stroke-width', 1 + w / 20); s('bxB').setAttribute('stroke', w ? GREEN : '#263d64'); s('bxDot').setAttribute('opacity', w ? 1 : 0); };
       const canary = (n) => ['bxC1', 'bxC2', 'bxC3', 'bxC4'].forEach((p, i) => s(p).setAttribute('opacity', i < n ? 1 : 0));
       const stable = (n) => ['bxS1', 'bxS2', 'bxS3', 'bxS4'].forEach((p, i) => s(p).setAttribute('opacity', i < n ? 1 : .15));
-      for (;;) {
+      while (my === exGen) {
         const fail = EX.backend.failNext; EX.backend.failNext = false;
         setW(0); canary(0); stable(4); s('bxRing').setAttribute('opacity', 0); s('bxCbox').setAttribute('stroke', '#22355a'); s('bxRingFg').setAttribute('stroke', AMBER);
         ['bxC1', 'bxC2', 'bxC3', 'bxC4'].forEach((p) => s(p).setAttribute('fill', GREEN));
