@@ -1371,7 +1371,7 @@ document.addEventListener('keydown', (e) => {
 /* ---------- hero (sample data) ---------- */
 const spk = Array.from({ length: 40 }, () => 8 + Math.random() * 10);
 function drawSpark() { $('hSpark').setAttribute('points', spk.map((v, i) => `${i * 7.7},${26 - v}`).join(' ')); }
-setInterval(() => { if ($('hero').classList.contains('asleepHero')) return; spk.shift(); spk.push(Math.max(3, Math.min(23, spk[spk.length - 1] + (Math.random() - .5) * 5))); drawSpark();
+setInterval(() => { if (LIVE.on || $('hero').classList.contains('asleepHero')) return; spk.shift(); spk.push(Math.max(3, Math.min(23, spk[spk.length - 1] + (Math.random() - .5) * 5))); drawSpark();
   txt('mRps', (11 + Math.random() * 3).toFixed(1)); txt('mP95', `${10 + Math.round(Math.random() * 3)} ms`); }, 1500);
 drawSpark();
 document.querySelectorAll('[data-h]').forEach((b) => b.onclick = () => {
@@ -1382,6 +1382,72 @@ document.querySelectorAll('[data-h]').forEach((b) => b.onclick = () => {
   txt('hFeS', sleepy ? 'last live: 2/2 pods' : '2/2 pods · live: ping'); txt('hBeS', sleepy ? 'last live: 2/2 pods' : '2/2 pods · last bake 50/50 ✓');
   ['mRps', 'mP95', 'm5xx', 'mPods'].forEach((m) => { if (sleepy) txt(m, '—'); }); if (!sleepy) { txt('m5xx', '0.00%'); txt('mPods', '14/14'); }
 });
+
+/* ---------- live data: /api/platform (Prometheus, fixed queries) + GitHub API ---------- */
+// Sample values above stay only until real data arrives. Nothing fake is ever labelled LIVE.
+const LIVE = { on: false, env: location.hostname.startsWith('dev.') ? 'dev' : 'prod' };
+const COMMIT = 'https://github.com/Ntnick-22/eks-platform-app/commit/';
+const hhmm = (sec) => new Date(sec * 1000).toISOString().slice(11, 16);
+function setLabelText(el, text) { const t = [...el.childNodes].filter((n) => n.nodeType === 3).pop(); if (t) t.textContent = text; }
+function setCommit(id, sha) { const a = $(id); if (!a || !sha) return; a.textContent = sha; a.href = COMMIT + sha; }
+function showLive(d) {
+  const e = d.envs[LIVE.env]; if (!e) return;
+  if (!LIVE.on) {
+    LIVE.on = true;
+    const lab = document.querySelector('#hero .hrow .label'); lab.className = 'label live';
+    document.querySelector('#hero .hrow .seg').style.display = 'none';
+    document.querySelectorAll('#hero .hcard .k').forEach((k) => { const t = k.textContent.trim();
+      if (t.startsWith('frontend')) setLabelText(k, `frontend · ${LIVE.env}`);
+      if (t.startsWith('backend')) setLabelText(k, `backend · ${LIVE.env}`);
+      if (t.startsWith('metrics')) setLabelText(k, 'API traffic · last 5 min'); });
+    $('mRps').nextElementSibling.textContent = 'req / min'; $('mPods').nextElementSibling.textContent = 'pods ready';
+    spk.fill(0);
+  }
+  document.querySelector('#hero .hrow .label').textContent = `${d.stale ? 'STALE' : 'LIVE'} · ${hhmm(d.updated)} UTC`;
+  txt('hState', 'cluster awake');
+  txt('hSince', `${d.cluster.awake_since ? `up since ${hhmm(d.cluster.awake_since)} UTC · ` : ''}${d.cluster.nodes} nodes · sleeps at 22:00 UTC`);
+  setCommit('hFe', e.frontend.version); setCommit('hBe', e.backend.version);
+  txt('hFeS', `${e.frontend.pods} pods ready`); txt('hBeS', `${e.backend.pods} pods ready`);
+  txt('mRps', e.requests_per_min.toFixed(1)); txt('mP95', e.p95_ms == null ? '—' : `${Math.round(e.p95_ms)} ms`);
+  txt('m5xx', e.error_pct == null ? '—' : `${e.error_pct.toFixed(2)}%`); txt('mPods', String(e.frontend.pods + e.backend.pods));
+  spk.shift(); spk.push(e.requests_per_min); const top = Math.max(...spk, 1);
+  $('hSpark').setAttribute('points', spk.map((v, i) => `${i * 7.7},${25 - (v / top) * 22}`).join(' '));
+}
+async function pollPlatform() {
+  try { const r = await fetch('/api/platform', { cache: 'no-store' }); if (r.ok) { const d = await r.json(); if (d.available) showLive(d); } }
+  catch { /* offline or old backend: keep the sample */ }
+}
+pollPlatform(); setInterval(pollPlatform, 30000);
+
+// Latest commit on main per public repo. Unauthenticated GitHub API: 60 calls/hour per visitor,
+// so answers are kept 10 min in sessionStorage. Private repos (gitops, for now) stay a snapshot.
+async function gh(path) {
+  const key = `gh:${path}`; const hit = JSON.parse(sessionStorage.getItem(key) || 'null');
+  if (hit && Date.now() - hit.at < 600000) return hit.data;
+  const r = await fetch(`https://api.github.com/repos/Ntnick-22/${path}`, { headers: { Accept: 'application/vnd.github+json' } });
+  if (!r.ok) throw new Error(`GitHub ${r.status}`);
+  const data = await r.json(); sessionStorage.setItem(key, JSON.stringify({ at: Date.now(), data })); return data;
+}
+async function latestOnMain() {
+  let live = 0;
+  for (const a of document.querySelectorAll('.latest a')) {
+    const repo = a.href.split('/')[4];
+    if (repo === 'eks-platform-gitops') { a.querySelector('em').textContent = 'private · snapshot'; continue; }
+    try {
+      const c = await gh(`${repo}/commits/main`);
+      const runs = (await gh(`${repo}/commits/${c.sha}/check-runs?per_page=100`)).check_runs || [];
+      let ci = '✓ CI';
+      if (runs.some((x) => ['failure', 'timed_out', 'cancelled'].includes(x.conclusion))) ci = '✕ CI';
+      if (runs.some((x) => x.status !== 'completed')) ci = '… CI running';
+      a.href = c.html_url; a.querySelector('code').textContent = c.sha.slice(0, 7);
+      a.querySelector('span').textContent = c.commit.message.split('\n').find((l) => l.trim() && !l.startsWith('Merge pull request'))?.trim() || c.commit.message.split('\n')[0];
+      a.querySelector('i').textContent = c.commit.committer.date.slice(0, 10); a.querySelector('em').textContent = ci;
+      live++;
+    } catch { /* rate limit or offline: keep the snapshot row */ }
+  }
+  if (live) { const lab = document.querySelector('.latest').previousElementSibling.querySelector('.label'); lab.className = 'label live'; lab.textContent = 'LIVE · GitHub API · gitops is private for now'; }
+}
+latestOnMain();
 
 /* ---------- leave a message (UI only) ---------- */
 const radios = document.querySelectorAll('input[name="vis"]');

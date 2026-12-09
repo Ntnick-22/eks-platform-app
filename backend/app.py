@@ -8,6 +8,8 @@ from flask import Flask, g, jsonify, request
 from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, generate_latest
 from psycopg2.extras import RealDictCursor
 
+from platform_stats import platform_stats
+
 # No CSRF protection, on purpose (Sonar S4502). CSRF abuses the cookie a browser sends
 # automatically; this API has no login, session or cookie to abuse. It also only accepts JSON
 # bodies (get_json) and sends no CORS headers, so browsers block cross-site JSON/DELETE calls.
@@ -157,6 +159,17 @@ def health():
             # during a release. A name, not an address: nothing here says where anything runs
             "pod": socket.gethostname(),
         }
+    )
+
+
+# Live numbers for the console page (/platform.html): commits, pods, traffic, read from Prometheus
+# with fixed queries (platform_stats.py). Optional: unset means {"available": false}, not a crash.
+@app.get("/api/platform")
+def platform():
+    return (
+        jsonify(platform_stats(os.getenv("PROMETHEUS_URL", ""))),
+        200,
+        {"Cache-Control": "public, max-age=30"},
     )
 
 
