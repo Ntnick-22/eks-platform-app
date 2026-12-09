@@ -116,11 +116,36 @@ jobs:
       - name: Build (linux/arm64)
         run: docker build --provenance=false -t "backend:${{ steps.meta.outputs.tag }}" .
 
+      # Trivy's vulnerability DB (~2 GB unpacked) is cached once a day instead of downloaded on
+      # every run: faster, and no failed run when ghcr.io rate-limits the download. The first run
+      # of the day downloads it; later runs that day reuse it (so the DB is at most ~1 day old).
+      # Downloaded as the runner user, so the cache can be saved; mounted read-only into every
+      # scan. PR runs can read main's cache but never write to it (caches are scoped by branch).
+      - name: Trivy DB cache key (one per day)
+        id: trivy-day
+        run: echo "day=$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the Trivy DB cache
+        id: trivy-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/trivy
+          key: trivy-db-${{ runner.os }}-${{ runner.arch }}-${{ steps.trivy-day.outputs.day }}
+          restore-keys: trivy-db-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Download the Trivy DB (first run of the day only)
+        if: steps.trivy-cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p "$HOME/.cache/trivy"
+          docker run --rm --user "$(id -u):$(id -g)" -v "$HOME/.cache/trivy:/cache" "$TRIVY_IMAGE" \
+            --cache-dir /cache image --download-db-only --no-progress
+
       # Fails only on HIGH/CRITICAL findings that HAVE a fix (unfixed OS CVEs have nothing to upgrade to)
       - name: Scan the image (Trivy)
         run: |
-          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock "$TRIVY_IMAGE" \
-            image --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 --no-progress \
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$HOME/.cache/trivy:/cache:ro" \
+            "$TRIVY_IMAGE" --cache-dir /cache image --skip-db-update --cache-backend memory \
+            --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 --no-progress \
             "backend:${{ steps.meta.outputs.tag }}"
 
       # Run the built image the way the cluster will: non-root uid, read-only root filesystem
@@ -209,7 +234,9 @@ jobs:
             exit 0
           fi
           docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$RUNNER_TEMP:/out" \
-            "$TRIVY_IMAGE" image --format cyclonedx --output /out/sbom.cdx.json --no-progress \
+            -v "$HOME/.cache/trivy:/cache:ro" "$TRIVY_IMAGE" --cache-dir /cache \
+            image --skip-db-update --cache-backend memory \
+            --format cyclonedx --output /out/sbom.cdx.json --no-progress \
             "backend:$TAG"
           cosign sign --yes "$REF"
           cosign attest --yes --type cyclonedx --predicate "$RUNNER_TEMP/sbom.cdx.json" "$REF"
