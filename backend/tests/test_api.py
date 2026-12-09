@@ -1,3 +1,5 @@
+import socket
+
 import pytest
 
 import app as backend
@@ -17,6 +19,11 @@ def test_health_does_not_expose_db_host(client):
     # /api/health is public: it reports whether the database is reachable, never where it is
     r = client.get("/api/health")
     assert "db_host" not in r.get_json()
+
+
+def test_health_reports_pod_name(client):
+    # the pod name (with its ReplicaSet hash) tells stable and canary apart during a release
+    assert client.get("/api/health").get_json()["pod"] == socket.gethostname()
 
 
 def test_ready(client):

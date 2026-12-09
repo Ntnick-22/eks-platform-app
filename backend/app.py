@@ -1,5 +1,6 @@
 import os
 import random
+import socket
 import time
 
 import psycopg2
@@ -152,6 +153,9 @@ def health():
             "service": "backend",
             "port": 8000,
             "database": db_status,
+            # Which pod answered (its name carries the ReplicaSet hash): shows stable vs canary
+            # during a release. A name, not an address: nothing here says where anything runs
+            "pod": socket.gethostname(),
         }
     )
 
