@@ -3,6 +3,7 @@ import "../styles.css";
 import { ciStatus, commitTitle } from "./lib/github.js";
 import { envFor, liveView } from "./lib/live.js";
 import { splitAnd, suggest, tokenize } from "./lib/shell.js";
+import { mountGame } from "./game/ui.js";
 
 const $ = (id) => document.getElementById(id);
 const NS = 'http://www.w3.org/2000/svg';
@@ -1109,3 +1110,6 @@ document.querySelectorAll('.tech[data-info]').forEach((t) => t.onclick = () => o
 $('hDb').closest('.hcard').addEventListener('click', () => openInfo('rds'));
 
 renderMissions(); GIT = freshGit(); select('app');
+
+// The game section: the showcase pauses while someone plays
+mountGame({ onStart: () => setPaused(true), onExit: () => { if (!userPaused) setPaused(false); } });

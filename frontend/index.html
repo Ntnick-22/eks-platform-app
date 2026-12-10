@@ -281,6 +281,59 @@
   </div>
 
 
+  <section class="card game" id="game" style="margin-top:14px">
+    <div class="eyebrow">play · pick a role</div>
+    <p class="lead">Four short missions on this platform. Real workflow, fake cluster: nothing you type touches AWS.</p>
+
+    <div id="gMenu">
+      <div class="g-cards" id="gCards"></div>
+      <div class="fine">counters: sample numbers for now</div>
+    </div>
+
+    <div id="gBrief" hidden>
+      <div class="g-ticket">
+        <div class="g-tid" id="gTicketId"></div>
+        <h3 id="gTicketRole"></h3>
+        <p id="gTicketText"></p>
+        <div class="eyebrow">objectives</div>
+        <ol id="gTicketObj"></ol>
+        <div class="g-btns"><button class="btn on" id="gStart">Start ▶</button><button class="btn" id="gBack">← back</button></div>
+      </div>
+    </div>
+
+    <div id="gPlay" hidden>
+      <div class="g-head"><b id="gTitle"></b>
+        <span class="g-btns"><button class="btn" id="gHint">hint</button><button class="btn" id="gSkip">⏩ skip</button><button class="btn" id="gExit">exit</button></span></div>
+      <div class="g-map" id="gMap"></div>
+      <div class="g-grid">
+        <aside class="g-side"><div class="eyebrow">objectives</div><ul class="g-obj" id="gObj"></ul><div class="fine" id="gHints"></div></aside>
+        <div class="g-term">
+          <div class="g-out" id="gOut"></div>
+          <div class="g-inl"><span class="g-ps1" id="gPs1"></span><input id="gIn" autocomplete="off" spellcheck="false" aria-label="game terminal"></div>
+        </div>
+      </div>
+    </div>
+
+    <div id="gEnd" hidden>
+      <div class="g-endcard" id="gEndCard">
+        <h3 id="gEndTitle"></h3>
+        <p id="gEndText"></p>
+        <p class="g-real"><b>In real life:</b> <span id="gEndReal"></span></p>
+        <div class="fine" id="gEndStats"></div>
+        <div class="g-btns"><button class="btn" id="gRetry">↻ retry</button><button class="btn on" id="gAnother">play another</button><a class="btn" href="#msgForm">sign the guestbook</a></div>
+      </div>
+    </div>
+
+    <div class="g-editor" id="gEd" hidden>
+      <div class="g-edbox" role="dialog" aria-label="editor">
+        <div class="g-edhead">✎ <span id="gEdPath"></span><span class="fine">only the highlighted values can change</span></div>
+        <div class="g-edbody" id="gEdBody"></div>
+        <div class="g-ederr" id="gEdErr"></div>
+        <div class="g-btns"><button class="btn on" id="gEdSave">save</button><button class="btn" id="gEdShow">show me (hint)</button><button class="btn" id="gEdCancel">cancel</button></div>
+      </div>
+    </div>
+  </section>
+
   <section class="card" style="margin-top:14px">
     <div class="eyebrow">leave a message</div>
     <p class="lead">Say hi. Public notes show up on the wall once I have had a look.</p>

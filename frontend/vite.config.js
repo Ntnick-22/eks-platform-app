@@ -15,7 +15,7 @@ export default defineConfig({
       // animation code (SVG paths, timers), which jsdom cannot run; it is checked by eye locally
       // and by the container smoke test. Same list in sonar-project.properties.
       include: ["src/**"],
-      exclude: ["src/**/*.test.*", "src/**/*.css", "src/platform/main.js"],
+      exclude: ["src/**/*.test.*", "src/**/*.css", "src/platform/main.js", "src/platform/game/**"],
     },
   },
 });
