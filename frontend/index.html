@@ -291,7 +291,7 @@
 
     <div id="gMenu">
       <div class="g-cards" id="gCards"></div>
-      <div class="fine">counters: sample numbers for now</div>
+      <div class="fine" id="gCountNote">counters: sample numbers (no backend)</div>
     </div>
 
     <div id="gBrief" hidden>
@@ -351,7 +351,6 @@
         <label class="field"><span>nickname</span><input id="fName" maxlength="32" placeholder="Ada"></label>
         <label class="field"><span>you are</span><select id="fRole"><option>Recruiter</option><option>Engineer</option><option>Student</option><option>Just curious</option></select></label>
         <label class="field"><span>message <em class="count" id="fCount">0 / 200</em></span><textarea id="fMsg" maxlength="200" placeholder="What did you think of the platform?"></textarea></label>
-        <label class="field" id="fReplyWrap" style="display:none"><span>reply-to email (optional, only sent to me)</span><input id="fReply" type="email" maxlength="120" placeholder="you@example.com"></label>
         <input class="hp" id="fHp" tabindex="-1" aria-hidden="true" aria-label="Leave this field empty" autocomplete="off" placeholder="leave empty">
         <button class="btn on" type="submit" id="fSend">Post to the wall</button>
         <div class="fine" id="fFine">Public messages wait for approval. No flags, no tracking. Spam protection: rate limit + hidden honeypot field.</div>

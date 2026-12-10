@@ -4,6 +4,7 @@ import { ciStatus, commitTitle } from "./lib/github.js";
 import { envFor, liveView } from "./lib/live.js";
 import { splitAnd, suggest, tokenize } from "./lib/shell.js";
 import { mountGame } from "./game/ui.js";
+import { MESSAGE_MAX, ago, loadWall, messageBody, sendMessage } from "./lib/visitors.js";
 
 const $ = (id) => document.getElementById(id);
 const NS = 'http://www.w3.org/2000/svg';
@@ -803,28 +804,50 @@ async function latestOnMain() {
 }
 bg(latestOnMain());
 
-/* ---------- leave a message (UI only) ---------- */
+/* ---------- leave a message: POST /api/guestbook, wall = approved public messages ---------- */
 const radios = document.querySelectorAll('input[name="vis"]');
+const isPrivate = () => document.querySelector('input[name="vis"]:checked').value === 'private';
 radios.forEach((r) => r.onchange = () => {
   document.querySelectorAll('#choice label').forEach((l) => l.classList.toggle('on', l.querySelector('input').checked));
-  const priv = document.querySelector('input[name="vis"]:checked').value === 'private';
-  $('fReplyWrap').style.display = priv ? '' : 'none'; txt('fSend', priv ? 'Send to Nyein privately' : 'Post to the wall');
-  txt('fFine', priv ? 'Goes to me by email through AWS SNS. Never shown on the site, not stored. Reply-to is optional.' : 'Public messages wait for approval. No flags, no tracking. Spam protection: rate limit + hidden honeypot field.');
+  txt('fSend', isPrivate() ? 'Send to Nyein privately' : 'Post to the wall');
+  txt('fFine', isPrivate() ? 'Only I can read it. Never shown on the site. No email or contact details needed.' : 'Public messages wait for approval. No flags, no tracking. Spam protection: rate limit + hidden honeypot field.');
 });
-$('fMsg').oninput = () => txt('fCount', `${$('fMsg').value.length} / 200`);
-$('msgForm').onsubmit = (e) => {
-  e.preventDefault();
-  const name = $('fName').value.trim(), msg = $('fMsg').value.trim(), role = $('fRole').value, priv = document.querySelector('input[name="vis"]:checked').value === 'private';
-  if ($('fHp').value) return; // bots fill hidden fields; humans never see it
-  if (!name || !msg) { toast('✕ Missing fields', 'nickname and message are required', true); return; }
-  if (priv) { toast('📨 Sent privately (demo)', 'in the real site: backend → SNS → email. Nothing was sent.'); }
-  else {
-    const n = document.createElement('div'); n.className = 'note pending'; n.textContent = msg;
-    const who = document.createElement('div'); who.className = 'who'; const b = document.createElement('b'); b.textContent = `${name} · ${role}`;
-    const s = document.createElement('i'); s.textContent = '⏳ waiting for approval'; who.append(b, s); n.append(who); $('wall').prepend(n);
-    toast('✓ Posted (demo)', 'shown after approval in the real site');
+$('fMsg').oninput = () => txt('fCount', `${$('fMsg').value.length} / ${MESSAGE_MAX}`);
+
+function note(m, when, pending) {
+  // visitor text: always textContent, never HTML
+  const n = document.createElement('div'); n.className = pending ? 'note pending' : 'note'; n.textContent = m.message;
+  const who = document.createElement('div'); who.className = 'who';
+  const b = document.createElement('b'); b.textContent = `${m.name} · ${m.role}`;
+  const t = document.createElement(pending ? 'i' : 'span'); t.textContent = when;
+  who.append(b, t); n.append(who); return n;
+}
+
+async function showWall() {
+  const messages = await loadWall(fetch);
+  if (!messages) return; // no backend: keep the sample wall
+  const lab = $('wall').previousElementSibling.querySelector('.label');
+  lab.className = 'label live'; lab.textContent = 'LIVE';
+  if (!messages.length) {
+    const empty = document.createElement('div'); empty.className = 'note'; empty.textContent = 'No messages yet: be the first!';
+    $('wall').replaceChildren(empty); return;
   }
-  $('msgForm').reset(); txt('fCount', '0 / 200'); radios[0].dispatchEvent(new Event('change'));
+  $('wall').replaceChildren(...messages.map((m) => note(m, ago(m.created_at), false)));
+}
+bg(showWall());
+
+$('msgForm').onsubmit = async (e) => {
+  e.preventDefault();
+  const { body, error } = messageBody({ name: $('fName').value, role: $('fRole').value, message: $('fMsg').value, isPrivate: isPrivate(), website: $('fHp').value });
+  if (error) { toast('✕ Not sent', error, true); return; }
+  $('fSend').disabled = true;
+  try {
+    const r = await sendMessage(fetch, body);
+    toast(r.title, r.text, !r.ok);
+    if (!r.ok) return;
+    if (body.public) $('wall').prepend(note(body, '⏳ waiting for approval', true)); // only on this visitor's screen
+    $('msgForm').reset(); txt('fCount', `0 / ${MESSAGE_MAX}`); radios[0].dispatchEvent(new Event('change'));
+  } finally { $('fSend').disabled = false; }
 };
 
 /* =================== explainers (from v2) =================== */
@@ -1005,7 +1028,7 @@ const INFO = {
     facts: ['Reached through an S3 gateway VPC endpoint: no NAT traffic for logs', 'No access keys anywhere: CI uses GitHub OIDC roles, Loki uses EKS Pod Identity', 'Same secure-bucket module for both: encryption, TLS-only policy, owner-enforced ACLs'] },
   rds: { eyebrow: '// amazon rds · 04_data', title: 'The prod database',
     why: 'The backend keeps its data in PostgreSQL. Prod uses RDS; dev runs its own small Postgres inside the cluster (postgres-dev), so dev never touches prod data.',
-    keep: [['App data', 'The users table the backend API reads and writes (name, email, role …). Planned: the messages from the wall on this site.'],
+    keep: [['App data', 'The users table the backend API reads and writes (name, email, role …). Also the guestbook messages and the game play counters.'],
       ['Credentials', 'The master password is in Secrets Manager. External Secrets copies it into a Kubernetes Secret for the backend. Never in Git.'],
       ['Backups', 'Automated backups (1 day) for point-in-time restore during the day, plus a dated snapshot every night before the destroy.']],
     term: [['aws rds describe-db-instances --query "DBInstances[0].[Engine,EngineVersion,DBInstanceClass]"'], '[ "postgres", "17.9", "db.t4g.micro" ]', ['curl -s https://eks.nt-nick.link/api/health'], '{"status":"ok","database":"connected",…}'],

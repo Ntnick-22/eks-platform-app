@@ -2,6 +2,7 @@
 // Drawing only; the rules are in lib/game (tested).
 import { Game } from "../lib/game/engine.js";
 import { byId, SCENARIOS } from "../lib/game/scenarios.js";
+import { loadPlays, sendPlay } from "../lib/visitors.js";
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, cls, text) => {
@@ -15,8 +16,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // Start an async job without waiting for it; a failure is logged, never silently lost.
 const bg = (promise) => promise.catch((e) => console.error(e));
 
-// Sample numbers until the backend counts plays (GET /api/plays/stats)
+// Finished games per scenario: real from GET /api/plays/stats, sample numbers without a backend
 const SAMPLE = { ship: 301, launch: 122, storage: 88, incident: 57 };
+let counts = SAMPLE;
 const COUNT_TEXT = { ship: "releases shipped", launch: "launches scaled", storage: "databases saved", incident: "incidents solved" };
 
 let game = null;
@@ -37,7 +39,7 @@ function menu() {
     const b = el("button", "g-card");
     b.append(el("span", "g-ic", s.icon), el("span", "g-role", s.role), el("b", "", s.title),
       el("span", "g-meta", `~${s.minutes} min${done.has(s.id) ? " · ✓ done" : ""}`),
-      el("span", "g-count", `${SAMPLE[s.id]} ${COUNT_TEXT[s.id]}`));
+      el("span", "g-count", `${counts[s.id] ?? 0} ${COUNT_TEXT[s.id]}`));
     b.onclick = () => brief(s.id);
     box.append(b);
   }
@@ -62,6 +64,7 @@ async function start(id) {
   mapState = {};
   startedAt = Date.now();
   hooks.onStart?.();
+  bg(sendPlay(fetch, id, "started"));
   $("gHint").hidden = $("gSkip").hidden = false;
   $("gOut").replaceChildren();
   $("gTitle").textContent = `${game.sc.icon} ${game.sc.title}`;
@@ -224,6 +227,7 @@ function end(win) {
   $("gIn").disabled = true;
   $("gHint").hidden = $("gSkip").hidden = true;
   $("gRetry").onclick = () => bg(start(s.id));
+  bg(sendPlay(fetch, s.id, win ? "finished" : "failed"));
   if (win) {
     const d = finished();
     d.add(s.id);
@@ -265,4 +269,12 @@ export function mountGame(h = {}) {
   $("gAnother").onclick = exit;
   $("gEdCancel").onclick = closeEditor;
   menu();
+  bg(
+    loadPlays(fetch).then((real) => {
+      if (!real) return; // no backend: keep the sample numbers
+      counts = real;
+      $("gCountNote").textContent = "counters: real finished games";
+      if (!$("gMenu").hidden) menu();
+    }),
+  );
 }
