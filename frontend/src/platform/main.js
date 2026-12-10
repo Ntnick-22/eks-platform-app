@@ -717,10 +717,10 @@ document.addEventListener('keydown', (e) => {
 });
 
 /* ---------- hero (sample data) ---------- */
-const spk = Array.from({ length: 40 }, () => 8 + Math.random() * 10);
+const spk = Array.from({ length: 40 }, () => 8 + Math.random() * 10); // NOSONAR: sample sparkline before live data, not security
 function drawSpark() { $('hSpark').setAttribute('points', spk.map((v, i) => `${i * 7.7},${26 - v}`).join(' ')); }
-setInterval(() => { if (LIVE.on || $('hero').classList.contains('asleepHero')) return; spk.shift(); spk.push(Math.max(3, Math.min(23, spk[spk.length - 1] + (Math.random() - .5) * 5))); drawSpark();
-  txt('mRps', (11 + Math.random() * 3).toFixed(1)); txt('mP95', `${10 + Math.round(Math.random() * 3)} ms`); }, 1500);
+setInterval(() => { if (LIVE.on || $('hero').classList.contains('asleepHero')) return; spk.shift(); spk.push(Math.max(3, Math.min(23, spk[spk.length - 1] + (Math.random() - .5) * 5))); drawSpark(); // NOSONAR: sample animation, not security
+  txt('mRps', (11 + Math.random() * 3).toFixed(1)); txt('mP95', `${10 + Math.round(Math.random() * 3)} ms`); }, 1500); // NOSONAR: sample numbers, not security
 drawSpark();
 document.querySelectorAll('[data-h]').forEach((b) => b.onclick = () => {
   const sleepy = b.dataset.h === 'asleep'; document.querySelectorAll('[data-h]').forEach((x) => x.classList.toggle('on', x === b));
