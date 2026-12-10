@@ -118,7 +118,7 @@
   <div class="tabs" id="tabs"></div>
   <div class="clickhint">tip: <b>click any box</b> for details · <b>how it works</b> on a rollout shows the release strategy</div>
   <div class="stage">
-    <svg class="flow" viewBox="0 0 1400 950" id="flow">
+    <svg class="flow" viewBox="0 0 1400 990" id="flow">
       <!-- ================= GitHub lane ================= -->
       <rect x="20" y="20" width="1360" height="255" rx="18" fill="rgba(32,136,255,.035)" stroke="#22406e" stroke-dasharray="6 6" stroke-width="1.5"/>
       <use href="#i-github" x="38" y="31" width="16" height="16" fill="#e8eef8"/>
@@ -249,6 +249,10 @@
         <g class="node" id="n-s3"><rect class="box" x="40" y="770" width="200" height="80" rx="12"/>
           <use href="#i-amazons3" x="58" y="784" width="24" height="24" fill="#6fbf3f"/><use href="#i-terraform" x="88" y="784" width="24" height="24" fill="#9b6fe0"/>
           <use href="#i-loki" x="118" y="784" width="24" height="24" fill="#f2d45c"/><text class="t1" x="152" y="802">S3</text><text class="t2" x="58" y="832">tfstate · logs (persist)</text></g>
+        <path class="wire secret" d="M790 842 C 830 790, 960 760, 1000 707"/>
+        <g class="node" id="n-sec"><rect class="box" x="560" y="842" width="300" height="80" rx="12"/>
+          <use href="#i-key" x="578" y="856" width="24" height="24" fill="#ffb020"/><use href="#i-sliders" x="608" y="856" width="24" height="24" fill="#e8eef8"/>
+          <text class="t1" x="642" y="874">Secrets</text><text class="t2" x="578" y="904">Secrets Manager · SSM → External Secrets</text></g>
         <g class="node" id="n-rds"><rect class="box" x="1170" y="805" width="200" height="80" rx="12"/>
           <use href="#i-amazonrds" x="1188" y="819" width="24" height="24" fill="#6b8cff"/><text class="t1" x="1220" y="837">RDS</text><text class="t2" x="1188" y="864" id="rdsTxt">PostgreSQL 17</text></g>
         <g id="tokensLower"></g>
@@ -281,7 +285,61 @@
   </div>
 
 
-  <section class="card" style="margin-top:14px">
+  <section class="card game" id="game" style="margin-top:14px">
+    <div class="eyebrow">play · pick a role</div>
+    <p class="lead">Four short missions on this platform. Real workflow, fake cluster: nothing you type touches AWS.</p>
+
+    <div id="gMenu">
+      <div class="g-cards" id="gCards"></div>
+      <div class="fine">counters: sample numbers for now</div>
+    </div>
+
+    <div id="gBrief" hidden>
+      <div class="g-ticket">
+        <div class="g-tid" id="gTicketId"></div>
+        <h3 id="gTicketRole">Your mission</h3>
+        <p id="gTicketText"></p>
+        <div class="eyebrow">objectives</div>
+        <ol id="gTicketObj"></ol>
+        <div class="g-btns"><button class="btn on" id="gStart">Start ▶</button><button class="btn" id="gBack">← back</button></div>
+      </div>
+    </div>
+
+    <div id="gPlay" hidden>
+      <div class="g-head"><b id="gTitle"></b>
+        <span class="g-btns"><button class="btn" id="gHint">hint</button><button class="btn" id="gSkip">⏩ skip</button><button class="btn" id="gExit">exit</button></span></div>
+      <div class="g-map" id="gMap"></div>
+      <div class="g-grid">
+        <aside class="g-side"><div class="eyebrow">objectives</div><ul class="g-obj" id="gObj"></ul><div class="fine" id="gHints"></div></aside>
+        <div class="g-term">
+          <div class="g-out" id="gOut"></div>
+          <div class="g-inl"><span class="g-ps1" id="gPs1"></span><input id="gIn" autocomplete="off" spellcheck="false" aria-label="game terminal"></div>
+        </div>
+      </div>
+    </div>
+
+    <div id="gEnd" hidden>
+      <div class="g-endcard" id="gEndCard">
+        <h3 id="gEndTitle">Result</h3>
+        <p id="gEndText"></p>
+        <p class="g-real"><b>In real life:</b> <span id="gEndReal"></span></p>
+        <div class="fine" id="gEndStats"></div>
+        <div class="g-btns"><button class="btn" id="gRetry">↻ retry</button><button class="btn on" id="gAnother">play another</button><a class="btn" href="#guestbook">sign the guestbook</a></div>
+      </div>
+    </div>
+
+    <div class="g-editor" id="gEd" hidden>
+      <div class="g-edbox" role="dialog" aria-label="editor">
+        <div class="g-edhead">✎ <span id="gEdPath"></span><span class="fine">click the orange box, type the new value, then save</span></div>
+        <div class="g-edbody" id="gEdBody"></div>
+        <div class="g-ederr" id="gEdErr"></div>
+        <div class="g-edhint" id="gEdHint"></div>
+        <div class="g-btns"><button class="btn on" id="gEdSave">save</button><button class="btn" id="gEdShow">💡 hint</button><button class="btn" id="gEdCancel">cancel</button></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="card" id="guestbook" style="margin-top:14px">
     <div class="eyebrow">leave a message</div>
     <p class="lead">Say hi. Public notes show up on the wall once I have had a look.</p>
     <div class="msgs">

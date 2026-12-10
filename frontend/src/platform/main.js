@@ -3,6 +3,7 @@ import "../styles.css";
 import { ciStatus, commitTitle } from "./lib/github.js";
 import { envFor, liveView } from "./lib/live.js";
 import { splitAnd, suggest, tokenize } from "./lib/shell.js";
+import { mountGame } from "./game/ui.js";
 
 const $ = (id) => document.getElementById(id);
 const NS = 'http://www.w3.org/2000/svg';
@@ -1092,7 +1093,7 @@ const INFO = {
     why: 'Dev updates by itself. Prod changes only when I run promote.yml: it opens a PR that copies the dev tags to prod.',
     keep: [['Input', 'app = all · backend · frontend'], ['Result', 'a PR in the gitops repo; merged = Argo CD syncs prod.']], term: [['gh workflow run promote.yml -f app=all'], '✓ Created workflow_dispatch event'], facts: [] },
 };
-const NODE_INFO = { 'n-s3': 's3', 'n-rds': 'rds', 'n-users': 'dns', albNode: 'alb', 'n-ecr': 'ecr', 'n-argo': 'argo', 'n-ky': 'kyverno', 'n-prom': 'prom',
+const NODE_INFO = { 'n-s3': 's3', 'n-rds': 'rds', 'n-sec': 'secrets', 'n-users': 'dns', albNode: 'alb', 'n-ecr': 'ecr', 'n-argo': 'argo', 'n-ky': 'kyverno', 'n-prom': 'prom',
   'n-graf': 'graf', 'n-loki': 'loki', 'n-am': 'am', 'n-ci': 'ci', 'n-app': 'repo-app', 'n-infra': 'repo-infra', 'n-gitops': 'repo-gitops', 'n-gate': 'gate' };
 function openInfo(key) {
   const x = INFO[key]; if (!x) return; exGen++; setPaused(true);
@@ -1109,3 +1110,6 @@ document.querySelectorAll('.tech[data-info]').forEach((t) => t.onclick = () => o
 $('hDb').closest('.hcard').addEventListener('click', () => openInfo('rds'));
 
 renderMissions(); GIT = freshGit(); select('app');
+
+// The game section: the showcase pauses while someone plays
+mountGame({ onStart: () => setPaused(true), onExit: () => { if (!userPaused) setPaused(false); } });
