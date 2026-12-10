@@ -60,6 +60,7 @@ async function start(id) {
   mapState = {};
   startedAt = Date.now();
   hooks.onStart?.();
+  $("gHint").hidden = $("gSkip").hidden = false;
   $("gOut").replaceChildren();
   $("gTitle").textContent = `${game.sc.icon} ${game.sc.title}`;
   drawMap();
@@ -96,14 +97,13 @@ async function playBeats(beats) {
     if (b.t) out(b.t, b.c);
     if (b.edit) openEditor(b.edit);
     if (b.end) {
-      await sleep(fast ? 0 : 900);
       end(!b.fail);
       break;
     }
   }
   fast = false;
   busy = false;
-  $("gIn").disabled = false;
+  $("gIn").disabled = !!game?.over; // the game is over: the terminal stays readable, not typeable
   // keep the keyboard in the editor while it is open
   if (game && !game.over && $("gEd").hidden) $("gIn").focus();
 }
@@ -219,13 +219,17 @@ function end(win) {
   $("gEndReal").textContent = e.real;
   $("gEndStats").textContent = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")} · hints ${game.hints} · ${game.done.size}/${s.objectives.length} objectives`;
   $("gRetry").hidden = win;
+  $("gIn").disabled = true;
+  $("gHint").hidden = $("gSkip").hidden = true;
   $("gRetry").onclick = () => start(s.id);
   if (win) {
     const d = finished();
     d.add(s.id);
     localStorage.setItem("game:done", JSON.stringify([...d]));
   }
-  show("gEnd");
+  // the terminal stays on screen (read the last output); the card appears below it
+  $("gEnd").hidden = false;
+  $("gEnd").scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
 
 function exit() {
