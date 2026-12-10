@@ -17,10 +17,17 @@ let REL = { sha: '9f3e2aa', msg: 'feat: new header' };
 const short = (m, n = 24) => (m.length > n ? m.slice(0, n - 1) + '…' : m);
 
 /* ---------- timing: pause / speed / restart aware ---------- */
+// Thrown when a running animation is cancelled (new scenario, restart): callers stop quietly.
+class Restart extends Error {
+  constructor() { super('animation restarted'); this.name = 'Restart'; }
+}
+// Start an async job without waiting for it; a failure is logged, never silently lost.
+const bg = (promise) => promise.catch((e) => console.error(e));
+
 async function sleep(ms) {
   const my = gen; let left = ms * BASE;
-  while (left > 0) { if (my !== gen) throw 'restart'; await new Promise((r) => setTimeout(r, 40)); if (!paused) left -= 40 * speed; }
-  if (my !== gen) throw 'restart';
+  while (left > 0) { if (my !== gen) throw new Restart(); await new Promise((r) => setTimeout(r, 40)); if (!paused) left -= 40 * speed; }
+  if (my !== gen) throw new Restart();
 }
 function travel(pathId, label, color, ms, reverse = false) {
   ms *= BASE;
@@ -35,7 +42,7 @@ function travel(pathId, label, color, ms, reverse = false) {
   return new Promise((res, rej) => {
     let t = 0, last = performance.now();
     function frame(now) {
-      if (my !== gen) { g.remove(); path.classList.remove(cls); return rej('restart'); }
+      if (my !== gen) { g.remove(); path.classList.remove(cls); return rej(new Restart()); }
       if (!paused) t += (now - last) * speed; last = now;
       const k = Math.min(1, t / ms), e = k < .5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
       const p = path.getPointAtLength((reverse ? 1 - e : e) * len); g.setAttribute('transform', `translate(${p.x} ${p.y})`);
@@ -320,7 +327,7 @@ async function demoLoop() {
   for (;;) {
     try { ST = { ...DEFAULT }; REL = { sha: '9f3e2aa', msg: 'feat: new header' }; txt('clock', S[current].name.toLowerCase() + ' · running');
       caption(0, 0, S[current].name, S[current].sub, [], 'DEMO'); await play(current); await sleep(1800); }
-    catch (e) { if (e !== 'restart') throw e; return; }
+    catch (e) { if (!(e instanceof Restart)) throw e; return; }
     if (my !== gen) return;
   }
 }
@@ -531,7 +538,7 @@ function git(a) {
 }
 async function runSandbox(kind, from, to, fresh) {
   const my = gen; ST.busy = true;
-  try { await play(kind, from, to, fresh); } catch (e) { if (e !== 'restart') throw e; return false; } finally { if (my === gen) ST.busy = false; }
+  try { await play(kind, from, to, fresh); } catch (e) { if (!(e instanceof Restart)) throw e; return false; } finally { if (my === gen) ST.busy = false; }
   return my === gen;
 }
 async function pipeline(r, G) {
@@ -654,7 +661,7 @@ function chipsFor() {
   if (!r) c.push('cd app', 'cd infra', 'cd gitops', 'kubectl get pods -A', 'help');
   else { const st = GIT[r].st; if (st === 'modified') c.push('git status', 'git diff', 'git add .'); if (st === 'staged') c.push('git commit -m "my first change"'); if (st === 'committed') c.push('git push'); c.push('ls', 'cd ..'); }
   c.push('kubectl argo rollouts get rollout backend-prod -n prod', 'hint');
-  $('chips2').innerHTML = ''; [...new Set(c)].slice(0, 7).forEach((t) => { const b = document.createElement('button'); b.textContent = t; b.onclick = () => { if (!ST.busy || !t.startsWith('git push')) execLine(t); $('plIn').focus(); }; $('chips2').append(b); });
+  $('chips2').innerHTML = ''; [...new Set(c)].slice(0, 7).forEach((t) => { const b = document.createElement('button'); b.textContent = t; b.onclick = () => { if (!ST.busy || !t.startsWith('git push')) bg(execLine(t)); $('plIn').focus(); }; $('chips2').append(b); });
 }
 function completeTab(v) {
   const parts = v.split(' '), last = parts.pop(); let cands;
@@ -765,7 +772,7 @@ async function pollPlatform() {
   try { const r = await fetch('/api/platform', { cache: 'no-store' }); if (r.ok) { const d = await r.json(); if (d.available) showLive(d); } }
   catch { /* offline or old backend: keep the sample */ }
 }
-pollPlatform(); setInterval(pollPlatform, 30000);
+bg(pollPlatform()); setInterval(() => bg(pollPlatform()), 30000);
 
 // Latest commit on main per public repo. Unauthenticated GitHub API: 60 calls/hour per visitor,
 // so answers are kept 10 min in sessionStorage. Private repos (gitops, for now) stay a snapshot.
@@ -793,7 +800,7 @@ async function latestOnMain() {
   }
   if (live) { const lab = document.querySelector('.latest').previousElementSibling.querySelector('.label'); lab.className = 'label live'; lab.textContent = 'LIVE · GitHub API · gitops is private for now'; }
 }
-latestOnMain();
+bg(latestOnMain());
 
 /* ---------- leave a message (UI only) ---------- */
 const radios = document.querySelectorAll('input[name="vis"]');
