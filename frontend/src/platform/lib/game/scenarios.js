@@ -99,8 +99,7 @@ const ship = {
       slots: {
         version: {
           value: "None",
-          hint: 'read the env var: os.environ.get("APP_VERSION", "dev")',
-          answer: 'os.environ.get("APP_VERSION", "dev")',
+          hint: 'Python that reads the APP_VERSION env var, e.g. os.environ.get("APP_VERSION", "dev")',
           check: (v) => {
             const ok = /^os\.(environ\.get|getenv)\(\s*["']APP_VERSION["']\s*(,\s*["'][^"']*["']\s*)?\)$/.test(v) || /^os\.environ\[\s*["']APP_VERSION["']\s*\]$/.test(v);
             if (ok) return null;
@@ -168,8 +167,7 @@ const launch = {
       slots: {
         max: {
           value: "4",
-          hint: "a number: the ticket says 8",
-          answer: "8",
+          hint: "a whole number: the ticket asks for up to 8 pods",
           check: (v) => {
             if (!/^\d+$/.test(v)) return `cannot unmarshal "${v}" into int   (a whole number, e.g. 8)`;
             const n = Number(v);
@@ -206,12 +204,11 @@ const launch = {
         W("              memory: ⟦memLim⟧  # at least the request", "policyFailed"),
       ],
       slots: {
-        cpu: { value: "", hint: "100m", answer: "100m", check: (v) => (parseCpu(v) == null ? `cpu: ${QUANTITY_ERROR}   (e.g. 100m or 0.5)` : parseCpu(v) > 2000 ? "more than a whole node: 100m is plenty" : null) },
-        memReq: { value: "", hint: "128Mi", answer: "128Mi", check: (v) => memCheck(v) },
+        cpu: { value: "", hint: "CPU in millicores: 100m = 0.1 core is enough for a small job", check: (v) => (parseCpu(v) == null ? `cpu: ${QUANTITY_ERROR}   (e.g. 100m or 0.5)` : parseCpu(v) > 2000 ? "more than a whole node: 100m is plenty" : null) },
+        memReq: { value: "", hint: "memory with a Kubernetes unit, Mi or Gi (e.g. 128Mi), not MB", check: (v) => memCheck(v) },
         memLim: {
           value: "",
-          hint: "256Mi",
-          answer: "256Mi",
+          hint: "the most it may use: at least the request, e.g. 256Mi",
           check: (v, all) => memCheck(v) || (parseMemory(v) < (parseMemory(all.memReq) || 0) ? "limits.memory must be ≥ requests.memory" : null),
         },
       },
@@ -326,8 +323,7 @@ const storage = {
       slots: {
         storage: {
           value: "20",
-          hint: "30",
-          answer: "30",
+          hint: "the new disk size in GB: the ticket says 30",
           check: (v) => {
             if (!/^\d+$/.test(v)) return `Invalid value for number: "${v}"`;
             const n = Number(v);
@@ -340,8 +336,7 @@ const storage = {
         db: {
           value: '"app_db"',
           lockedUntil: "planShown",
-          hint: 'what it was before Alex: "app"',
-          answer: '"app"',
+          hint: 'Alex renamed it. Put back the original name, with quotes: "app"',
           check: (v) => (/^"[a-z_][a-z0-9_]*"$/.test(v) ? null : 'a quoted name, e.g. "app"'),
         },
       },

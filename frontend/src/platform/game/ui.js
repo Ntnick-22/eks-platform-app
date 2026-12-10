@@ -104,7 +104,8 @@ async function playBeats(beats) {
   fast = false;
   busy = false;
   $("gIn").disabled = false;
-  if (game && !game.over) $("gIn").focus();
+  // keep the keyboard in the editor while it is open
+  if (game && !game.over && $("gEd").hidden) $("gIn").focus();
 }
 
 async function submit(cmd) {
@@ -157,11 +158,12 @@ function openEditor(path) {
         const inp = el("input", "g-slot");
         inp.value = s.value;
         inp.dataset.slot = s.id;
-        inp.placeholder = s.hint || "";
         inp.size = Math.max(6, s.value.length + 2);
         inp.setAttribute("aria-label", s.id);
         inp.oninput = () => (inp.size = Math.max(6, inp.value.length + 2));
-        inp.onkeydown = (e) => e.key === "Enter" && save(path);
+        inp.onkeydown = (e) => {
+          if (e.key === "Enter") save(path); // no "return false": that would cancel every other key
+        };
         code.append(inp);
       } else code.append(document.createTextNode(game.files[path].slots[m[1]].value));
     }
@@ -170,13 +172,15 @@ function openEditor(path) {
   });
   $("gEdErr").replaceChildren();
   $("gEdSave").onclick = () => save(path);
+  $("gEdHint").replaceChildren();
   $("gEdShow").onclick = () => {
-    const ans = game.answer(path);
-    body.querySelectorAll(".g-slot").forEach((i) => ans[i.dataset.slot] !== undefined && (i.value = ans[i.dataset.slot]));
+    $("gEdHint").replaceChildren(...game.editHints(path).map((h) => el("div", "", `💡 ${h}`)));
     drawObjectives();
   };
   $("gEd").hidden = false;
-  body.querySelector(".g-slot")?.focus();
+  const first = body.querySelector(".g-slot");
+  first?.focus();
+  first?.select();
 }
 
 async function save(path) {

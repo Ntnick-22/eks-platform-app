@@ -376,3 +376,5 @@ a.btn { display: inline-block; }
 
 /* in-page links land below the sticky top bar, not under it */
 #guestbook, #game { scroll-margin-top: 72px; }
+.g-edhint { font: 12px var(--mono); color: var(--amber); line-height: 1.7; margin-bottom: 10px; }
+.g-slot:focus { outline: 2px solid var(--amber); outline-offset: 1px; }

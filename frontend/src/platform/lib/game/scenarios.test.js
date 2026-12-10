@@ -210,3 +210,13 @@ describe("Tab completion", () => {
     expect(new Game(byId("ship")).tabComplete("zzz")).toEqual({ value: "zzz", options: [] });
   });
 });
+
+describe("editor hint", () => {
+  it("explains the value in words, counts as a hint, and never fills it in", () => {
+    const g = new Game(byId("storage"));
+    const tf = "live/04_data/terraform.tfvars";
+    expect(g.editHints(tf)).toEqual(["storage: the new disk size in GB: the ticket says 30"]);
+    expect(g.hints).toBe(1);
+    expect(g.files[tf].slots.storage.value).toBe("20");
+  });
+});

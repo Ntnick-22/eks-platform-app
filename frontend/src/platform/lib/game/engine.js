@@ -81,13 +81,11 @@ export class Game {
     return { ok: true, beats };
   }
 
-  // The answer, for the "show me" button (counts as a hint)
-  answer(path) {
+  // Editor hint: what each editable value should be, in words. Never fills it in.
+  editHints(path) {
     this.hints++;
     const f = this.files[path];
-    const out = {};
-    for (const id of Object.keys(f.slots)) if (f.slots[id].answer !== undefined) out[id] = f.slots[id].answer;
-    return out;
+    return this.view(path).flatMap((l) => l.slots).map((s) => `${s.id}: ${f.slots[s.id].hint}`);
   }
 
   changed(path) {
