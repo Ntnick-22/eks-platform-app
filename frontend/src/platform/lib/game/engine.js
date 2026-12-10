@@ -127,7 +127,7 @@ export class Game {
     else if (head[0] === "edit" || head[0] === "cat") pool = (this.repo() ? this.repoFiles(this.repo()) : []).map((p) => p.split("/").pop());
     else if (head[0] === "git" && head.length === 1) pool = ["status", "diff", "add", "commit", "push", "log"];
     else pool = [];
-    const hits = [...new Set(pool)].filter((w) => w.startsWith(cur)).sort();
+    const hits = [...new Set(pool)].filter((w) => w.startsWith(cur)).sort((a, b) => a.localeCompare(b));
     if (!hits.length) return { value: input, options: [] };
     if (hits.length === 1) return { value: [...words, hits[0]].join(" ") + " ", options: [] };
     let common = hits[0];

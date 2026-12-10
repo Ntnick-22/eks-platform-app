@@ -12,6 +12,8 @@ const el = (tag, cls, text) => {
 };
 const show = (id) => ["gMenu", "gBrief", "gPlay", "gEnd"].forEach((k) => ($(k).hidden = k !== id));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// Start an async job without waiting for it; a failure is logged, never silently lost.
+const bg = (promise) => promise.catch((e) => console.error(e));
 
 // Sample numbers until the backend counts plays (GET /api/plays/stats)
 const SAMPLE = { ship: 301, launch: 122, storage: 88, incident: 57 };
@@ -50,7 +52,7 @@ function brief(id) {
   $("gTicketText").textContent = s.ticket.text;
   const ol = $("gTicketObj");
   ol.replaceChildren(...s.objectives.map((o) => el("li", "", o.text)));
-  $("gStart").onclick = () => start(id);
+  $("gStart").onclick = () => bg(start(id));
   show("gBrief");
 }
 
@@ -162,7 +164,7 @@ function openEditor(path) {
         inp.setAttribute("aria-label", s.id);
         inp.oninput = () => (inp.size = Math.max(6, inp.value.length + 2));
         inp.onkeydown = (e) => {
-          if (e.key === "Enter") save(path); // no "return false": that would cancel every other key
+          if (e.key === "Enter") bg(save(path)); // no "return false": that would cancel every other key
         };
         code.append(inp);
       } else code.append(document.createTextNode(game.files[path].slots[m[1]].value));
@@ -171,7 +173,7 @@ function openEditor(path) {
     body.append(row);
   });
   $("gEdErr").replaceChildren();
-  $("gEdSave").onclick = () => save(path);
+  $("gEdSave").onclick = () => bg(save(path));
   $("gEdHint").replaceChildren();
   $("gEdShow").onclick = () => {
     $("gEdHint").replaceChildren(...game.editHints(path).map((h) => el("div", "", `💡 ${h}`)));
@@ -221,7 +223,7 @@ function end(win) {
   $("gRetry").hidden = win;
   $("gIn").disabled = true;
   $("gHint").hidden = $("gSkip").hidden = true;
-  $("gRetry").onclick = () => start(s.id);
+  $("gRetry").onclick = () => bg(start(s.id));
   if (win) {
     const d = finished();
     d.add(s.id);
@@ -254,9 +256,9 @@ export function mountGame(h = {}) {
     if (e.key !== "Enter") return;
     const v = $("gIn").value;
     $("gIn").value = "";
-    submit(v);
+    bg(submit(v));
   });
-  $("gHint").onclick = () => submit("hint");
+  $("gHint").onclick = () => bg(submit("hint"));
   $("gSkip").onclick = () => (fast = true);
   $("gExit").onclick = exit;
   $("gBack").onclick = menu;

@@ -22,6 +22,39 @@ function canary(sha, w = 600) {
   ];
 }
 
+// ---------- helpers shared by the scenarios ----------
+const isMerge = (a) => a[0] === "gh" && a[1] === "pr" && a[2] === "merge";
+const isKubectl = (a) => a[0] === "kubectl" || a[0] === "k";
+// First hint of a scenario: get into the repo, then open the file
+const goEdit = (g, repo, file) => (g.cwd === `~/${repo}` ? `edit ${file}` : `cd ${repo}`);
+// beforeCommit: refuse the commit until the ticket's own change is done
+const needs = (id, todo) => (g) => (g.done.has(id) ? null : `the ticket first: ${todo}`);
+
+// git push on a PR branch: PR opened (or updated), then the workflow and its first checks
+function prPushed(g, { n, title, stage, workflow, text, checks }) {
+  const first = !g.flags.pr;
+  g.flags.pr = true;
+  return [map("git", "ok"), line(first ? `✓ PR #${n} opened: ${title}` : `✓ PR #${n} updated`, "g", 300),
+    map(stage, "run", workflow), line(`▶ ${text}`, "b", 400), ...steps(checks)];
+}
+
+// gh pr merge: the same two refusals everywhere
+function mergeRefusal(g, mergedFlag) {
+  if (!g.flags.pr) return [line("no pull request yet: commit and push first", "d")];
+  if (g.flags[mergedFlag]) return [line("already merged", "d")];
+  return null;
+}
+
+// A whole-number slot: the tool's own parse error, then [isWrong(n), message] rules in order
+function wholeNumber(parseError, rules) {
+  return (v) => {
+    if (!/^\d+$/.test(v)) return parseError(v);
+    const n = Number(v);
+    const hit = rules.find(([isWrong]) => isWrong(n));
+    return hit ? (typeof hit[1] === "function" ? hit[1](n) : hit[1]) : null;
+  };
+}
+
 function appCi(sha, w = 450) {
   return [
     map("git", "ok"), map("ci", "run", "backend.yml"),
@@ -43,7 +76,7 @@ function promoteCommands(g, a, sha, onLive) {
     g.flags.promotePr = true;
     return [line("✓ promote.yml started", "g", 300), line(`✓ PR #45 opened: promote backend ${STABLE} → ${sha} to prod`, "g", 500), line("You are the human gate. Merge it: gh pr merge 45", "a")];
   }
-  if (a[0] === "gh" && a[1] === "pr" && a[2] === "merge") {
+  if (isMerge(a)) {
     if (!g.flags.promotePr) return [line("no pull request to merge: gh workflow run promote.yml", "d")];
     if (g.flags.prod) return [line("already merged", "d")];
     g.flags.prod = true;
@@ -120,7 +153,7 @@ const ship = {
     return promoteCommands(g, a, this.sha, () => [...g.complete("live"), { end: true }]);
   },
   hint(g) {
-    if (!g.done.has("code")) return g.cwd === "~/app" ? "git status, then: edit app.py" : "cd app";
+    if (!g.done.has("code")) return goEdit(g, "app", "app.py");
     if (!g.done.has("ci")) return 'git add . && git commit -m "feat: version in /api/health" && git push';
     if (!g.done.has("verify")) return `curl https://${DEV}/api/health`;
     if (!g.flags.promotePr) return "gh workflow run promote.yml";
@@ -168,14 +201,11 @@ const launch = {
         max: {
           value: "4",
           hint: "a whole number: the ticket asks for up to 8 pods",
-          check: (v) => {
-            if (!/^\d+$/.test(v)) return `cannot unmarshal "${v}" into int   (a whole number, e.g. 8)`;
-            const n = Number(v);
-            if (n <= 4) return `${n} is not more than today (4)`;
-            if (n > 10) return `${n} pods will not fit: the cluster has 2–3 nodes. The ticket says 8.`;
-            if (n !== 8) return "the ticket says 8";
-            return null;
-          },
+          check: wholeNumber((v) => `cannot unmarshal "${v}" into int   (a whole number, e.g. 8)`, [
+            [(n) => n <= 4, (n) => `${n} is not more than today (4)`],
+            [(n) => n > 10, (n) => `${n} pods will not fit: the cluster has 2–3 nodes. The ticket says 8.`],
+            [(n) => n !== 8, "the ticket says 8"],
+          ]),
         },
       },
     },
@@ -218,15 +248,12 @@ const launch = {
     if (path.endsWith("values-prod.yaml")) return [...g.complete("scale"), map("code", "ok")];
     return [];
   },
-  beforeCommit(g) {
-    return g.done.has("scale") ? null : "the ticket first: edit values-prod.yaml (maxReplicas)";
-  },
+  beforeCommit: needs("scale", "edit values-prod.yaml (maxReplicas)"),
   onPush(g) {
     const job = g.files["helm-charts/backend/templates/warmup-job.yaml"].slots;
     const ok = parseCpu(job.cpu.value) != null && parseMemory(job.memReq.value) != null && parseMemory(job.memLim.value) != null;
-    const head = [map("git", "ok"), line(g.flags.pr ? "✓ PR #46 updated" : "✓ PR #46 opened: launch day", "g", 300), map("ci", "run", "charts.yml"),
-      line("▶ charts.yml: render every chart × env, then check it", "b", 400), ...steps([["helm lint --strict"], ["kubeconform: Kubernetes 1.36 schemas"]]), map("ci", "ok"), map("policy", "run")];
-    g.flags.pr = true;
+    const head = [...prPushed(g, { n: 46, title: "launch day", stage: "ci", workflow: "charts.yml", text: "charts.yml: render every chart × env, then check it",
+      checks: [["helm lint --strict"], ["kubeconform: Kubernetes 1.36 schemas"]] }), map("ci", "ok"), map("policy", "run")];
     if (!ok) {
       g.flags.policyFailed = true;
       return [...head,
@@ -242,16 +269,16 @@ const launch = {
   },
   command(g, a) {
     const cmd = a.join(" ");
-    if (a[0] === "gh" && a[1] === "pr" && a[2] === "merge") {
-      if (!g.flags.pr) return [line("no pull request yet: commit and push first", "d")];
+    if (isMerge(a)) {
+      const no = mergeRefusal(g, "synced");
+      if (no) return no;
       if (!g.flags.green) return [line("✕ merging is blocked: required check \"charts\" is failing", "r")];
-      if (g.flags.synced) return [line("already merged", "d")];
       g.flags.synced = true;
       return [line("✓ Merged PR #46", "g"), map("argo", "run"), line("▶ Argo CD sees the new commit", "b", 500),
         ...steps([["HorizontalPodAutoscaler/backend-prod configured (max 8)"], ["Job/backend-warmup created → Completed"], ["backend-prod Synced · Healthy"]], 600),
         map("argo", "ok"), map("prod", "ok"), ...g.complete("synced"), line("Check it: kubectl get hpa -n prod", "a", 300)];
     }
-    if (a[0] === "kubectl" || a[0] === "k") {
+    if (isKubectl(a)) {
       if (cmd.includes("hpa")) {
         const max = g.flags.synced ? 8 : 4;
         return [line("NAME           REFERENCE              TARGETS   MINPODS   MAXPODS   REPLICAS"), line(`backend-prod   Rollout/backend-prod   22%/70%   2         ${max}         2`),
@@ -269,7 +296,7 @@ const launch = {
     return null;
   },
   hint(g) {
-    if (!g.done.has("scale")) return g.cwd === "~/gitops" ? "edit values-prod.yaml" : "cd gitops";
+    if (!g.done.has("scale")) return goEdit(g, "gitops", "values-prod.yaml");
     if (g.flags.policyFailed && !g.flags.green) {
       const fixed = g.changed("helm-charts/backend/templates/warmup-job.yaml");
       return fixed ? 'git add . && git commit -m "fix: resources for warm-up job" && git push' : "edit warmup-job.yaml";
@@ -324,14 +351,11 @@ const storage = {
         storage: {
           value: "20",
           hint: "the new disk size in GB: the ticket says 30",
-          check: (v) => {
-            if (!/^\d+$/.test(v)) return `Invalid value for number: "${v}"`;
-            const n = Number(v);
-            if (n < 20) return "RDS cannot shrink storage: only bigger";
-            if (n === 20) return "that is today's size";
-            if (n !== 30) return "the ticket says 30";
-            return null;
-          },
+          check: wholeNumber((v) => `Invalid value for number: "${v}"`, [
+            [(n) => n < 20, "RDS cannot shrink storage: only bigger"],
+            [(n) => n === 20, "that is today's size"],
+            [(n) => n !== 30, "the ticket says 30"],
+          ]),
         },
         db: {
           value: '"app_db"',
@@ -346,14 +370,11 @@ const storage = {
   onSave(g) {
     return g.files["live/04_data/terraform.tfvars"].slots.storage.value === "30" ? [...g.complete("edit"), map("code", "ok")] : [];
   },
-  beforeCommit(g) {
-    return g.done.has("edit") ? null : "the ticket first: edit terraform.tfvars (allocated_storage_gb)";
-  },
+  beforeCommit: needs("edit", "edit terraform.tfvars (allocated_storage_gb)"),
   onPush(g) {
     const db = g.files["live/04_data/terraform.tfvars"].slots.db.value;
-    const head = [map("git", "ok"), line(g.flags.pr ? "✓ PR #52 updated" : "✓ PR #52 opened: rds storage 30 GB", "g", 300), map("plan", "run", "terraform-plan.yml"),
-      line("▶ terraform-plan.yml", "b", 400), ...steps([["terraform fmt · validate"], ["tflint"], ["trivy config: no new findings"]])];
-    g.flags.pr = true;
+    const head = prPushed(g, { n: 52, title: "rds storage 30 GB", stage: "plan", workflow: "terraform-plan.yml", text: "terraform-plan.yml",
+      checks: [["terraform fmt · validate"], ["tflint"], ["trivy config: no new findings"]] });
     g.flags.planShown = true;
     const plan = [line("  # aws_db_instance.prod", "b", 700)];
     if (db !== '"app"') {
@@ -370,9 +391,9 @@ const storage = {
   command(g, a) {
     const fail = () => [map("aws", "fail", "database replaced"), line("💥 terraform apply: destroying aws_db_instance.prod …", "r", 600), { end: true, fail: true }];
     if (a[0] === "terraform") return [line("Here Terraform runs in CI, never on a laptop: push, and the plan appears on the PR.", "a")];
-    if (a[0] === "gh" && a[1] === "pr" && a[2] === "merge") {
-      if (!g.flags.pr) return [line("no pull request yet: commit and push first", "d")];
-      if (g.flags.merged) return [line("already merged", "d")];
+    if (isMerge(a)) {
+      const no = mergeRefusal(g, "merged");
+      if (no) return no;
       g.flags.merged = true;
       g.flags.mergedDestroy = g.flags.destroy;
       return [line("✓ Merged PR #52", "g"), map("approve", "run", "waiting"), line("⏸ terraform-apply.yml waits for review (environment \"infra\"): approve", "a", 500)];
@@ -393,7 +414,7 @@ const storage = {
     return null;
   },
   hint(g) {
-    if (!g.done.has("edit")) return g.cwd === "~/infra" ? "edit terraform.tfvars" : "cd infra";
+    if (!g.done.has("edit")) return goEdit(g, "infra", "terraform.tfvars");
     if (!g.flags.pr) return 'git add . && git commit -m "rds: 30 GB" && git push';
     if (g.flags.destroy && !g.flags.merged) {
       return g.changed("live/04_data/terraform.tfvars") ? 'git add . && git commit -m "keep db_name" && git push' : "the plan says forces replacement: look at db_name (git log, then edit terraform.tfvars)";
@@ -454,12 +475,12 @@ const incident = {
   },
   command(g, a) {
     const cmd = a.join(" ");
-    if ((a[0] === "kubectl" || a[0] === "k") && cmd.includes("rollouts")) {
+    if (isKubectl(a) && cmd.includes("rollouts")) {
       return [line("Name:            backend-prod"), line("Status:          ✖ Degraded", "r"), line("Message:         RolloutAborted: metric \"error-rate\" assessed Failed", "r"),
         line(`Images:          …/backend:${STABLE} (stable)`), line(`revision:2       …/backend:${BAD}  · canary pod backend-prod-5d8f9-x7k2p  ScaledDown`), ...g.complete("investigate"),
         line("Look at the canary pod's logs: kubectl logs backend-prod-5d8f9-x7k2p -n prod", "a", 300)];
     }
-    if ((a[0] === "kubectl" || a[0] === "k") && a[1] === "logs") {
+    if (isKubectl(a) && a[1] === "logs") {
       if (!cmd.includes("x7k2p")) return [line("which pod? the canary: backend-prod-5d8f9-x7k2p", "d")];
       return [line('GET /api/health 500', "r"), line("Traceback (most recent call last):", "r"), line('  File "/app/app.py", line 152, in health', "r"),
         line('    "greeting": GREETINGS[request.args["lang"]],', "r"), line("KeyError: 'lang'", "r"), ...g.complete("cause"),
@@ -473,7 +494,7 @@ const incident = {
       g.commit = `Revert "feat: greeting in /api/health"`;
       return [line(`[main ${this.sha}] Revert "feat: greeting in /api/health"`), line(" 1 file changed, 1 deletion(-)", "d"), ...g.complete("revert"), line("Now: git push", "a")];
     }
-    if (a[0] === "kubectl" || a[0] === "k") return [line("try: kubectl argo rollouts get rollout backend-prod -n prod · kubectl logs <pod> -n prod", "d")];
+    if (isKubectl(a)) return [line("try: kubectl argo rollouts get rollout backend-prod -n prod · kubectl logs <pod> -n prod", "d")];
     if (a[0] === "curl" && cmd.includes("/api/health")) {
       if (cmd.includes("dev.")) return [line(health(g, g.flags.dev ? this.sha : BAD, true), "", 200)];
       if (!g.flags.prod) return [line(health(g, STABLE, true), "", 200), line("(the old stable is answering: ship the fix)", "d")];
