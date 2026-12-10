@@ -1,659 +1,9 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>myeks — platform console (design mockup v4)</title>
-<style>
-  /* Design mockup v3: scripted scenarios, sample data (release history = real commits).
-     Logos: Simple Icons (CC0); Kyverno, cosign, Loki, Alertmanager = stand-in glyphs. */
-  :root {
-    --bg: #08101f; --panel: #101c33; --panel2: #15243f; --line: #22355a; --term: #050b16;
-    --text: #e8eef8; --muted: #8da2c3; --dim: #5d7397;
-    --blue: #2bb3ff; --green: #2fd37a; --amber: #ffb020; --red: #ff5a5f;
-    --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
-    --sans: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  }
-  * { box-sizing: border-box; }
-  body {
-    margin: 0; background: var(--bg); color: var(--text); font-family: var(--sans); -webkit-font-smoothing: antialiased;
-    background-image: linear-gradient(rgba(43,179,255,.035) 1px, transparent 1px), linear-gradient(90deg, rgba(43,179,255,.035) 1px, transparent 1px);
-    background-size: 40px 40px;
-  }
-  a { color: var(--blue); text-decoration: none; }
-  a:hover { text-decoration: underline; }
-  .wrap { max-width: 1440px; margin: 0 auto; padding: 0 24px; }
-  .mono { font-family: var(--mono); }
+// The platform console: scenarios on the live map, the sandbox game, live data. Started from index.html.
+import "../styles.css";
+import { ciStatus, commitTitle } from "./lib/github.js";
+import { envFor, liveView } from "./lib/live.js";
+import { splitAnd, suggest, tokenize } from "./lib/shell.js";
 
-  /* top bar: a shell prompt */
-  .topbar { border-bottom: 1px solid var(--line); background: rgba(5,11,22,.85); position: sticky; top: 0; z-index: 15; backdrop-filter: blur(8px); }
-  .topbar .wrap { display: flex; align-items: center; gap: 16px; height: 52px; font: 13.5px var(--mono); }
-  .prompt .u { color: var(--green); } .prompt .h { color: var(--blue); } .prompt .c { color: var(--text); }
-  .caret { display: inline-block; width: 8px; height: 15px; background: var(--text); vertical-align: -2px; margin-left: 4px; animation: blink 1s steps(1) infinite; }
-  @keyframes blink { 50% { opacity: 0; } }
-  .topbar .right { margin-left: auto; display: flex; gap: 10px; align-items: center; color: var(--muted); }
-  kbd { font: 11px var(--mono); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; padding: 1px 6px; color: var(--text); background: var(--panel2); }
-
-  header { padding: 22px 0 6px; display: flex; align-items: end; justify-content: space-between; gap: 20px; flex-wrap: wrap; }
-  .eyebrow { font-family: var(--mono); color: var(--blue); font-size: 12.5px; letter-spacing: 1.5px; text-transform: uppercase; }
-  h1 { margin: 6px 0 0; font-size: 34px; letter-spacing: -1px; }
-  h1 span { color: var(--green); }
-  .controls { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-  .btn { font: 700 13px var(--sans); color: var(--text); background: var(--panel2); border: 1px solid var(--line); padding: 8px 13px; border-radius: 9px; cursor: pointer; }
-  .btn.on { background: var(--blue); color: #04121f; border-color: var(--blue); }
-  .btn.danger { border-color: var(--red); color: var(--red); }
-  .pill { display: inline-flex; align-items: center; gap: 8px; padding: 5px 11px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel); font: 12px var(--mono); color: var(--muted); }
-  .label { font: 10.5px var(--mono); padding: 2px 7px; border-radius: 5px; border: 1px solid; letter-spacing: .5px; }
-  .label.live { color: var(--green); border-color: var(--green); }
-  .label.replay { color: var(--amber); border-color: var(--amber); }
-  .label.demo { color: var(--muted); border-color: var(--line); }
-
-  /* scenario tabs */
-  .tabs { display: flex; gap: 6px; margin-top: 14px; flex-wrap: wrap; }
-  .tab { font: 600 13px var(--sans); color: var(--muted); background: var(--panel); border: 1px solid var(--line); padding: 9px 14px; border-radius: 10px 10px 0 0; cursor: pointer; display: flex; gap: 8px; align-items: center; }
-  .tab kbd { font-size: 10px; }
-  .tab.on { color: var(--text); border-color: var(--blue); background: var(--panel2); box-shadow: inset 0 -2px 0 var(--blue); }
-
-  .stage { background: var(--panel); border: 1px solid var(--line); border-radius: 0 16px 16px 16px; padding: 10px; }
-  svg.flow { width: 100%; height: auto; display: block; }
-  .node > rect.box { fill: var(--panel2); stroke: var(--line); stroke-width: 1.5; transition: stroke .35s, fill .35s, opacity .6s; }
-  .node.hot > rect.box { stroke: var(--amber); fill: #1d2540; filter: drop-shadow(0 0 10px rgba(255,176,32,.45)); }
-  .node.done > rect.box { stroke: rgba(47,211,122,.6); }
-  .node.bad > rect.box { stroke: var(--red); fill: #2a1620; filter: drop-shadow(0 0 10px rgba(255,90,95,.45)); }
-  .t1 { fill: var(--text); font: 700 15px var(--sans); }
-  .t2 { fill: var(--muted); font: 12px var(--mono); }
-  .t3 { fill: var(--dim); font: 11px var(--mono); letter-spacing: .6px; }
-  .zone { fill: rgba(50,108,229,.05); stroke: #2b4a80; stroke-width: 1.5; stroke-dasharray: 6 6; transition: opacity .8s; }
-  .ns { fill: rgba(8,16,31,.55); stroke: var(--line); stroke-width: 1.5; transition: stroke .3s; }
-  .ns.hot { stroke: var(--amber); }
-  #clusterContent, #albNode, #userTraffic { transition: opacity 1s; }
-  .asleep { opacity: .14; }
-  .chip rect { fill: #0d1830; stroke: var(--line); stroke-width: 1.2; transition: all .3s; }
-  .chip.run rect { stroke: var(--amber); fill: #231f2a; }
-  .chip.ok rect { stroke: var(--green); fill: #0f2a22; }
-  .chip.bad rect { stroke: var(--red); fill: #2a1620; }
-  .chip text { fill: var(--muted); font: 11.5px var(--mono); }
-  .chip.ok text { fill: var(--green); } .chip.bad text { fill: var(--red); }
-  .layer rect { fill: #0d1830; stroke: var(--line); transition: all .4s; }
-  .layer text { fill: var(--dim); font: 10.5px var(--mono); }
-  .layer.on rect { stroke: rgba(47,211,122,.6); fill: #0f2a22; } .layer.on text { fill: var(--green); }
-  .layer.run rect { stroke: var(--amber); fill: #231f2a; } .layer.run text { fill: var(--amber); }
-  .layer.off rect { stroke: #1a2944; fill: #0a1222; } .layer.off text { fill: #34476a; }
-
-  .clk { cursor: pointer; }
-  .clk .hit { fill: transparent; stroke: transparent; stroke-width: 1.5; stroke-dasharray: 4 4; transition: all .2s; }
-  .clk:hover .hit { stroke: var(--amber); fill: rgba(255,176,32,.06); }
-  .clk .more { fill: var(--amber); font: 600 11px var(--mono); opacity: .85; }
-
-  .wire { fill: none; stroke: #263d64; stroke-width: 2; }
-  .wire.live { stroke: var(--blue); stroke-dasharray: 5 9; animation: dash 1.3s linear infinite; opacity: .7; }
-  .wire.scrape { stroke: #E6522C; stroke-dasharray: 2 6; animation: dash 2.6s linear infinite; opacity: .45; }
-  .wire.hot { stroke: var(--amber); stroke-dasharray: 7 7; animation: dash .8s linear infinite; }
-  .wire.badw { stroke: var(--red); stroke-dasharray: 7 7; animation: dash .8s linear infinite; }
-  @keyframes dash { to { stroke-dashoffset: -28; } }
-  .pod { transition: fill .9s, opacity .9s; }
-  .badge { opacity: 0; transition: opacity .5s; }
-  .badge.show { opacity: 1; }
-  .ripple { fill: none; stroke: var(--amber); stroke-width: 2; opacity: 0; }
-  .ripple.go { animation: rip 1s ease-out; }
-  @keyframes rip { 0% { r: 6px; opacity: 1; } 100% { r: 44px; opacity: 0; } }
-  .moon { opacity: 0; transition: opacity 1s; }
-  .moon.show { opacity: 1; }
-
-  /* caption + terminal */
-  .below { display: grid; grid-template-columns: 1fr 1.25fr; gap: 14px; margin-top: 14px; }
-  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 18px 20px; }
-  .cap-n { font: 12px var(--mono); color: var(--amber); display: flex; gap: 10px; align-items: center; }
-  .cap-t { font-size: 23px; font-weight: 800; margin: 6px 0 6px; letter-spacing: -.4px; }
-  .cap-d { color: var(--muted); font-size: 15px; line-height: 1.6; min-height: 50px; }
-  .cap-tools { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
-  .tool { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 8px; background: var(--panel2); border: 1px solid var(--line); font: 12px var(--mono); }
-  .tool svg { width: 15px; height: 15px; }
-  .timeline { display: flex; gap: 4px; margin-top: 16px; }
-  .timeline i { flex: 1; height: 6px; border-radius: 3px; background: var(--panel2); transition: background .3s; }
-  .timeline i.ok { background: var(--green); } .timeline i.run { background: var(--amber); } .timeline i.bad { background: var(--red); }
-
-  .term { background: var(--term); border: 1px solid var(--line); border-radius: 16px; overflow: hidden; display: flex; flex-direction: column; }
-  .term .bar { display: flex; align-items: center; gap: 7px; padding: 10px 14px; background: var(--panel); border-bottom: 1px solid var(--line); }
-  .term .bar i { width: 11px; height: 11px; border-radius: 50%; background: #2a3c5f; }
-  .term .ttab { margin-left: 8px; font: 12px var(--mono); color: var(--dim); padding: 3px 10px; border-radius: 6px; cursor: pointer; }
-  .term .ttab.on { color: var(--text); background: var(--panel2); }
-  .term .bar .r { margin-left: auto; font: 11px var(--mono); color: var(--dim); }
-  .term pre { margin: 0; padding: 14px 16px; height: 260px; overflow: hidden; font: 12.5px/1.75 var(--mono); color: #c5d4ea; white-space: pre-wrap; display: flex; flex-direction: column; justify-content: flex-end; }
-  .term .cmd { color: var(--text); } .term .cmd b { color: var(--green); font-weight: 400; }
-  .term .out { color: #9fb2cf; } .term .ok { color: var(--green); } .term .bad { color: var(--red); } .term .note { color: var(--dim); } .term .step { color: var(--amber); }
-  .term .ev span { color: var(--dim); margin-right: 8px; }
-
-  /* history */
-  .hist { margin-top: 14px; }
-  .hist-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
-  table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
-  th { text-align: left; font: 11px var(--mono); color: var(--dim); letter-spacing: .6px; text-transform: uppercase; padding: 8px 10px; border-bottom: 1px solid var(--line); }
-  td { padding: 10px; border-bottom: 1px solid rgba(34,53,90,.5); color: var(--muted); }
-  td b { color: var(--text); font-weight: 600; }
-  td .sha { font-family: var(--mono); }
-  .res-ok { color: var(--green); } .res-warn { color: var(--amber); }
-
-  .stack { display: grid; grid-template-columns: repeat(10, 1fr); gap: 10px; margin: 14px 0 40px; }
-  .tech { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 10px; text-align: center; transition: border-color .3s, transform .3s; }
-  .tech svg { width: 30px; height: 30px; display: block; margin: 0 auto 8px; }
-  .tech b { font-size: 12.5px; display: block; }
-  .tech small { font: 10.5px var(--mono); color: var(--dim); }
-  .tech.active { border-color: var(--amber); transform: translateY(-3px); }
-
-  .toast { position: fixed; right: 24px; bottom: 24px; width: 400px; background: var(--panel); border: 1px solid rgba(47,211,122,.6); border-radius: 14px; padding: 16px 18px; box-shadow: 0 20px 60px rgba(0,0,0,.5); transform: translateY(150%); transition: transform .5s cubic-bezier(.2,.9,.3,1.2); z-index: 9; }
-  .toast.show { transform: none; } .toast.badt { border-color: rgba(255,90,95,.7); }
-  .toast b { color: var(--green); } .toast.badt b { color: var(--red); }
-  .toast p { margin: 4px 0 0; font: 12.5px var(--mono); color: var(--muted); }
-
-  /* palette */
-  .pal-shade { position: fixed; inset: 0; background: rgba(3,8,18,.55); display: none; z-index: 30; }
-  .pal-shade.show { display: block; }
-  .pal { position: fixed; top: 18vh; left: 50%; transform: translateX(-50%); width: min(560px, 92vw); background: var(--term); border: 1px solid var(--blue); border-radius: 12px; z-index: 31; display: none; box-shadow: 0 30px 80px rgba(0,0,0,.6); }
-  .pal.show { display: block; }
-  .pal input { width: 100%; background: transparent; border: 0; border-bottom: 1px solid var(--line); color: var(--text); font: 15px var(--mono); padding: 14px 16px; outline: none; }
-  .pal ul { list-style: none; margin: 0; padding: 6px; max-height: 320px; overflow: auto; }
-  .pal li { padding: 9px 12px; border-radius: 8px; font: 13.5px var(--mono); color: var(--muted); display: flex; justify-content: space-between; cursor: pointer; }
-  .pal li.sel { background: var(--panel2); color: var(--text); }
-  .pal li small { color: var(--dim); }
-
-  /* explainer drawer */
-  .shade { position: fixed; inset: 0; background: rgba(3,8,18,.6); opacity: 0; pointer-events: none; transition: opacity .3s; z-index: 20; }
-  .shade.show { opacity: 1; pointer-events: auto; }
-  .drawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(760px, 96vw); background: var(--bg); border-left: 1px solid var(--line); z-index: 21; transform: translateX(105%); transition: transform .45s cubic-bezier(.2,.8,.2,1); overflow-y: auto; padding: 26px 28px 40px; }
-  .drawer.show { transform: none; }
-  .drawer h2 { margin: 6px 0 4px; font-size: 28px; letter-spacing: -.6px; }
-  .drawer .why { color: var(--muted); font-size: 14.5px; line-height: 1.6; margin: 8px 0 16px; }
-  .drawer .close { position: absolute; top: 20px; right: 22px; }
-  .drawer svg.ex { width: 100%; height: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; display: block; }
-  .ex-cap { margin-top: 14px; padding: 14px 16px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
-  .ex-cap b { display: block; font-size: 17px; margin-bottom: 4px; }
-  .ex-cap span { color: var(--muted); font-size: 14px; line-height: 1.55; }
-  .ex-steps { list-style: none; padding: 0; margin: 14px 0 0; display: grid; gap: 6px; counter-reset: s; }
-  .ex-steps li { counter-increment: s; display: flex; gap: 10px; align-items: baseline; font-size: 13.5px; color: var(--dim); padding: 8px 12px; border-radius: 10px; border: 1px solid transparent; transition: all .3s; }
-  .ex-steps li::before { content: counter(s, decimal-leading-zero); font: 11px var(--mono); }
-  .ex-steps li.run { color: var(--text); border-color: var(--amber); background: rgba(255,176,32,.06); }
-  .ex-steps li.ok { color: var(--muted); } .ex-steps li.ok::before { content: "✓"; color: var(--green); }
-  .ex-row { display: flex; gap: 10px; margin-top: 14px; align-items: center; flex-wrap: wrap; }
-  .ex-svgtxt { fill: var(--muted); font: 12px var(--mono); }
-  .ex-big { fill: var(--text); font: 700 14px var(--sans); }
-
-  @media (max-width: 1000px) { .below { grid-template-columns: 1fr; } .stack { grid-template-columns: repeat(5, 1fr); } }
-  @media (prefers-reduced-motion: reduce) { .wire.live, .wire.scrape, .caret { animation: none; } }
-
-  /* ---------- v4: hero ---------- */
-  .hero { display: grid; grid-template-columns: 1.15fr 1fr 1fr 1fr 1.25fr; gap: 12px; margin-top: 20px; }
-  .hcard { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 16px 16px 14px; position: relative; transition: opacity .6s; }
-  .hcard .k { font: 11px var(--mono); color: var(--dim); letter-spacing: .8px; text-transform: uppercase; display: flex; align-items: center; gap: 7px; }
-  .hcard .k svg { width: 15px; height: 15px; }
-  .hcard .v { font: 700 22px var(--mono); margin: 8px 0 4px; }
-  .hcard .v a { color: var(--text); }
-  .hcard .s { font: 12px var(--mono); color: var(--muted); line-height: 1.6; }
-  .hcard.status .v { font-family: var(--sans); font-size: 21px; display: flex; align-items: center; gap: 10px; }
-  .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--green); flex: none; animation: ping 2s infinite; }
-  @keyframes ping { 0% { box-shadow: 0 0 0 0 rgba(47,211,122,.55); } 70% { box-shadow: 0 0 0 9px rgba(47,211,122,0); } 100% { box-shadow: 0 0 0 0 rgba(47,211,122,0); } }
-  .asleepHero .dot { background: var(--dim); animation: none; }
-  .asleepHero .hcard:not(.status) { opacity: .45; }
-  .mgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 14px; margin-top: 8px; }
-  .mgrid b { display: block; font: 700 17px var(--mono); }
-  .mgrid span { font: 11px var(--mono); color: var(--dim); }
-  .hspark { width: 100%; height: 26px; margin-top: 8px; }
-  .hspark polyline { fill: none; stroke: var(--blue); stroke-width: 1.6; }
-  .hrow { display: flex; justify-content: space-between; align-items: center; margin-top: 10px; }
-  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
-  .seg button { font: 11px var(--mono); background: transparent; color: var(--muted); border: 0; padding: 4px 9px; cursor: pointer; }
-  .seg button.on { background: var(--panel2); color: var(--text); }
-
-  /* ---------- v4: sandbox terminal ---------- */
-  .term .ttab.play { color: var(--green); }
-  .term .ttab.play.on { color: #04121f; background: var(--green); }
-  #play { height: 330px; overflow-y: auto; padding: 12px 16px; font: 12.5px/1.7 var(--mono); color: #c5d4ea; cursor: text; }
-  #play .o { white-space: pre-wrap; word-break: break-word; }
-  #play .o.cmdl { color: var(--text); }
-  #play .o.g { color: var(--green); } #play .o.r { color: var(--red); } #play .o.a { color: var(--amber); } #play .o.b { color: var(--blue); } #play .o.d { color: var(--dim); }
-  #play .ps1 { color: var(--green); } #play .ps1 i { color: var(--blue); font-style: normal; }
-  .inl { display: flex; gap: 8px; align-items: baseline; }
-  .inl input { flex: 1; background: transparent; border: 0; outline: none; color: var(--text); font: 12.5px var(--mono); caret-color: var(--green); padding: 0; }
-  .chips2 { display: flex; gap: 6px; flex-wrap: wrap; padding: 8px 12px 10px; border-top: 1px solid var(--line); background: rgba(16,28,51,.6); }
-  .chips2 button { font: 11.5px var(--mono); color: var(--muted); background: var(--panel2); border: 1px solid var(--line); border-radius: 7px; padding: 4px 9px; cursor: pointer; }
-  .chips2 button:hover { color: var(--text); border-color: var(--green); }
-  .missions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 14px; }
-  .mission { font: 11.5px var(--mono); color: var(--dim); border: 1px dashed var(--line); padding: 5px 10px; border-radius: 8px; }
-  .mission.done { color: var(--green); border: 1px solid rgba(47,211,122,.5); background: rgba(47,211,122,.06); }
-  .sbx { display: none; margin-top: 10px; padding: 10px 12px; border: 1px solid rgba(47,211,122,.45); border-radius: 10px; background: rgba(47,211,122,.05); font-size: 13px; color: var(--muted); }
-  .sbx.show { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
-  .sbx b { color: var(--green); }
-
-  /* ---------- v4: messages ---------- */
-  .msgs { display: grid; grid-template-columns: 1fr 1.25fr; gap: 14px; margin-top: 14px; }
-  .field { display: block; margin-bottom: 10px; }
-  .field span { display: block; font: 11px var(--mono); color: var(--dim); margin-bottom: 5px; letter-spacing: .5px; text-transform: uppercase; }
-  .field input, .field select, .field textarea { width: 100%; background: var(--bg); border: 1px solid var(--line); border-radius: 9px; color: var(--text); font: 14px var(--sans); padding: 10px 12px; outline: none; }
-  .field textarea { min-height: 88px; resize: vertical; font-family: var(--sans); }
-  .field input:focus, .field select:focus, .field textarea:focus { border-color: var(--blue); }
-  .count { float: right; font: 11px var(--mono); color: var(--dim); }
-  .choice { display: flex; gap: 10px; margin: 4px 0 12px; }
-  .choice label { flex: 1; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; cursor: pointer; font-size: 13.5px; color: var(--muted); }
-  .choice label b { display: block; color: var(--text); font-size: 14px; }
-  .choice input { display: none; }
-  .choice label.on { border-color: var(--blue); background: rgba(43,179,255,.06); }
-  .hp { position: absolute; left: -9999px; }
-  .fine { font: 11.5px var(--mono); color: var(--dim); margin-top: 10px; line-height: 1.6; }
-  .wall { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; align-content: start; }
-  .note { background: var(--panel2); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; font-size: 14px; }
-  .note .who { font: 12px var(--mono); color: var(--muted); margin-top: 6px; display: flex; justify-content: space-between; }
-  .note .who b { color: var(--blue); font-weight: 400; }
-  .note.pending { border-style: dashed; border-color: var(--amber); }
-  .note.pending .who i { color: var(--amber); font-style: normal; }
-  @media (max-width: 1100px) { .hero { grid-template-columns: 1fr 1fr; } .msgs { grid-template-columns: 1fr; } }
-
-
-  /* clickable map boxes */
-  #flow .node[data-info] { cursor: pointer; }
-  #flow .node[data-info]:hover > rect.box { stroke: var(--blue); }
-  .clickhint { font: 11.5px var(--mono); color: var(--dim); margin: 8px 2px 0; }
-  .clickhint b { color: var(--blue); font-weight: 400; }
-  /* info drawer */
-  .keep { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; margin: 4px 0 14px; }
-  .keep div { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
-  .keep b { display: block; font-size: 13.5px; margin-bottom: 4px; }
-  .keep span { color: var(--muted); font-size: 13px; line-height: 1.5; }
-  .iterm { background: #070d1a; border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; font: 12.5px/1.65 var(--mono); color: var(--muted); white-space: pre-wrap; margin-bottom: 14px; }
-  .iterm .c { color: var(--text); } .iterm .c::before { content: '$ '; color: var(--green); }
-  .iterm .n { color: var(--dim); }
-  .drawer .kicker { font: 11px var(--mono); color: var(--dim); letter-spacing: .6px; text-transform: uppercase; margin: 10px 0 8px; }
-  /* footer: categories side by side, tools listed down each column */
-  .foot { margin: 44px 0 24px; padding-top: 20px; border-top: 1px solid var(--line); }
-  .foot-top { display: flex; justify-content: space-between; align-items: center; gap: 20px; flex-wrap: wrap; margin-bottom: 22px; }
-  .foot h3 { margin: 0 0 4px; font-size: 18px; } .foot p { margin: 0; color: var(--muted); font-size: 13.5px; }
-  .repos { display: flex; gap: 8px; }
-  .repos a { display: inline-flex; align-items: center; gap: 7px; padding: 6px 11px; border: 1px solid var(--line); border-radius: 8px; color: var(--text); text-decoration: none; font: 12px var(--mono); }
-  .repos a:hover { border-color: var(--blue); } .repos svg { width: 14px; height: 14px; }
-  .feats { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 10px 0 16px; font-size: 12px; color: var(--muted); }
-  .feats span { white-space: nowrap; } .feats span::first-letter { color: var(--green); }
-  .cols { display: grid; grid-template-columns: 2fr repeat(5, 1fr); gap: 16px; }
-  .cols .aws { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: auto repeat(5, auto); grid-auto-flow: column; column-gap: 16px; } .cols .aws h4 { grid-column: 1 / -1; grid-row: 1; }
-  .cols h4 { margin: 0 0 6px; font: 10.5px var(--mono); letter-spacing: .8px; text-transform: uppercase; color: var(--dim); }
-  .cols .tech { display: flex; align-items: center; gap: 8px; padding: 2px 0; font-size: 12.5px; white-space: nowrap; color: var(--muted); cursor: pointer; text-decoration: none; transition: color .2s; }
-  .cols .tech { border: 0; border-radius: 0; background: none; box-shadow: none; text-align: left; justify-content: flex-start; transform: none; }
-  .cols .tech svg { width: 14px; height: 14px; flex: none; margin: 0; display: block; }
-  .cols .tech:hover { color: var(--text); } .cols .tech.active { color: var(--amber); }
-  .foot-line { margin-top: 16px; padding-top: 10px; border-top: 1px solid rgba(34,53,90,.5); font: 11.5px var(--mono); color: var(--dim); }
-  .foot-line a { color: var(--muted); }
-  @media (max-width: 900px) { .cols { grid-template-columns: repeat(2, 1fr); } }
-  /* spacing pass: wider page margins, more air between sections and cards */
-  .wrap { max-width: 1380px; padding: 0 clamp(28px, 5vw, 72px); }
-  header { padding: 44px 0 10px; }
-  .hero { gap: 18px; margin-top: 36px; }
-  .hcard { padding: 20px 20px 18px; }
-  .tabs { margin-top: 24px; gap: 8px; }
-  .clickhint { margin: 12px 2px 4px; }
-  .stage { padding: 16px; }
-  .below { gap: 24px; margin-top: 32px; }
-  .card { padding: 26px 28px; }
-  .wrap > .card, .wrap > section.card { margin-top: 32px !important; }
-  .msgs { gap: 32px; margin-top: 18px; }
-  .wall { gap: 14px; }
-  .foot { margin-top: 64px; padding-top: 32px; }
-  .foot-top { margin-bottom: 28px; }
-  .cols { gap: 28px; } .cols .tech { padding: 4px 0; } .cols h4 { margin-bottom: 10px; }
-  .foot-line { margin-top: 28px; padding: 16px 0 8px; }
-  /* copy */
-  .intro { margin: 40px 0 0; max-width: 820px; }
-  .intro h2 { margin: 0 0 10px; font-size: 30px; letter-spacing: -.6px; line-height: 1.25; }
-  .intro p { margin: 0; color: var(--muted); font-size: 16px; line-height: 1.65; }
-  .lead { margin: 6px 0 0; color: var(--muted); font-size: 14px; font-family: var(--sans); text-transform: none; letter-spacing: 0; }
-  .latest { display: grid; gap: 6px; margin-bottom: 6px; }
-  .latest a { display: grid; grid-template-columns: 80px 90px 1fr 110px 60px; gap: 12px; align-items: center; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; color: var(--muted); text-decoration: none; font-size: 13.5px; }
-  .latest a:hover { border-color: var(--blue); }
-  .latest b { color: var(--text); } .latest code { color: var(--blue); font-family: var(--mono); }
-  .latest i { font: normal 12px var(--mono); color: var(--dim); } .latest em { font-style: normal; color: var(--green); font-size: 12.5px; }
-  .hero { margin-top: 28px; }
-
-</style>
-</head>
-<body>
-<svg width="0" height="0" style="position:absolute">
-  <defs>
-    <symbol id="i-amazoneks" viewBox="0 0 24 24"><path d="m14.67 8.505-2.875 3.335 3.128 3.648h-1.168l-2.808-3.277v3.368h-.842V8.421h.842v2.947l2.603-2.863Zm7.225 6.751-3.369-2.021V8.421a.42.42 0 0 0-.209-.364l-4.843-2.825V1.159l8.42 4.976Zm.635-9.724L13.267.06a.422.422 0 0 0-.635.362v5.053c0 .15.08.288.208.363l4.844 2.826v4.81a.42.42 0 0 0 .205.362l4.21 2.526a.42.42 0 0 0 .638-.361V5.895a.42.42 0 0 0-.207-.363ZM11.977 23.1l-9.872-5.248V6.135l8.421-4.976v4.084L6.09 8.066a.422.422 0 0 0-.195.355v7.158a.42.42 0 0 0 .226.373l5.665 2.948a.42.42 0 0 0 .387 0l5.496-2.84 3.382 2.03Zm10.135-5.356-4.21-2.526a.42.42 0 0 0-.411-.013l-5.51 2.847-5.244-2.729v-6.67l4.436-2.824a.422.422 0 0 0 .195-.355V.42a.421.421 0 0 0-.635-.362L1.47 5.532a.421.421 0 0 0-.207.363v12.21c0 .156.086.299.223.372l10.297 5.474a.421.421 0 0 0 .401-.004l9.915-5.473a.422.422 0 0 0 .013-.73Z"/></symbol>
-    <symbol id="i-amazonrds" viewBox="0 0 24 24"><path d="M1.463.857 5.446 4.84l-.606.606L.857 1.463v3.251H0V.43A.43.43 0 0 1 .429 0h4.285v.857ZM24 .43v4.285h-.857v-3.25l-3.983 3.98-.606-.606L22.537.857h-3.251V0h4.285c.237 0 .429.192.429.429Zm-.857 18.857H24v4.285a.428.428 0 0 1-.429.429h-4.285v-.857h3.25l-3.982-3.983.606-.606 3.983 3.983Zm-.214-7.623c0-1.423-1.643-2.828-4.393-3.76l.274-.811c3.162 1.07 4.976 2.736 4.976 4.57 0 1.836-1.814 3.502-4.976 4.572l-.275-.812c2.751-.931 4.394-2.336 4.394-3.76Zm-21.834 0c0 1.363 1.538 2.73 4.113 3.66l-.291.806C1.944 15.057.238 13.43.238 11.664S1.944 8.27 4.917 7.197l.291.806c-2.575.93-4.113 2.297-4.113 3.66Zm4.35 7.497-3.982 3.983h3.251V24H.43a.428.428 0 0 1-.43-.429v-4.285h.857v3.25l3.983-3.982ZM12 8.265c-3.063 0-4.714-.79-4.714-1.114 0-.323 1.651-1.114 4.714-1.114 3.062 0 4.714.79 4.714 1.114 0 .323-1.652 1.114-4.714 1.114Zm.012 3.32c-2.932 0-4.726-.801-4.726-1.237V8.265c1.055.582 2.928.858 4.714.858 1.786 0 3.659-.276 4.714-.858v2.083c0 .436-1.785 1.237-4.702 1.237Zm0 3.272c-2.932 0-4.726-.8-4.726-1.237v-2.108c1.042.613 2.89.93 4.726.93 1.827 0 3.664-.317 4.702-.928v2.106c0 .437-1.785 1.237-4.702 1.237ZM12 17.793c-3.05 0-4.714-.82-4.714-1.24v-1.768c1.042.612 2.89.93 4.726.93 1.827 0 3.664-.317 4.702-.928v1.765c0 .422-1.664 1.241-4.714 1.241ZM12 5.18c-2.683 0-5.571.616-5.571 1.971v9.401c0 1.378 2.802 2.099 5.571 2.099 2.769 0 5.571-.721 5.571-2.099v-9.4c0-1.356-2.888-1.972-5.571-1.972Z"/></symbol>
-    <symbol id="i-amazons3" viewBox="0 0 24 24"><path d="M20.913 13.147l.12-.895c.947.576 1.258.922 1.354 1.071-.16.031-.562.046-1.474-.176zm-2.174 7.988a.547.547 0 0 0-.005.073c0 .084-.207.405-1.124.768a10.28 10.28 0 0 1-1.438.432c-1.405.325-3.128.504-4.853.504-4.612 0-7.412-1.184-7.412-1.704a.547.547 0 0 0-.005-.073L1.81 5.602c.135.078.28.154.432.227.042.02.086.038.128.057.134.062.272.122.417.18l.179.069c.154.058.314.114.478.168.043.013.084.029.13.043.207.065.423.127.646.187l.176.044c.175.044.353.087.534.127a23.414 23.414 0 0 0 .843.17l.121.023c.252.045.508.085.768.122.071.011.144.02.216.03.2.027.4.053.604.077l.24.027c.245.026.49.05.74.07l.081.009c.275.022.552.04.83.056l.233.012c.21.01.422.018.633.025a33.088 33.088 0 0 0 2.795-.026l.232-.011c.278-.016.555-.034.83-.056l.08-.008c.25-.02.497-.045.742-.072l.238-.026c.205-.024.408-.05.609-.077.07-.01.141-.019.211-.03.261-.037.519-.078.772-.122l.111-.02c.215-.04.427-.082.634-.125l.212-.047c.186-.041.368-.085.546-.13l.166-.042c.225-.06.444-.122.654-.189.04-.012.077-.026.115-.038a10.6 10.6 0 0 0 .493-.173c.058-.021.114-.044.17-.066.15-.06.293-.12.43-.185.038-.017.079-.034.116-.052.153-.073.3-.15.436-.228l-.976 7.245c-2.488-.78-5.805-2.292-7.311-3a1.09 1.09 0 0 0-1.088-1.085c-.6 0-1.088.489-1.088 1.088 0 .6.488 1.089 1.088 1.089.196 0 .378-.056.537-.148 1.72.812 5.144 2.367 7.715 3.15zm-7.42-20.047c5.677 0 9.676 1.759 9.75 2.736l-.014.113c-.01.033-.031.067-.048.101-.015.028-.026.057-.047.087-.024.033-.058.068-.09.102-.028.03-.051.06-.084.09-.038.035-.087.07-.133.105-.04.03-.074.06-.119.091-.053.036-.116.071-.177.107-.05.03-.095.06-.15.09-.068.036-.147.073-.222.11-.059.028-.114.057-.177.085-.084.038-.177.074-.268.111-.068.027-.13.054-.203.082-.097.036-.205.072-.31.107-.075.026-.148.053-.228.079-.111.035-.233.069-.35.103-.085.024-.165.05-.253.073-.124.034-.258.065-.389.098-.093.022-.181.046-.278.068-.139.032-.287.061-.433.091-.098.02-.191.041-.293.06-.155.03-.32.057-.482.084-.1.018-.198.036-.302.052-.166.026-.342.048-.515.072-.11.014-.213.03-.325.044-.181.023-.372.041-.56.06-.11.012-.218.025-.332.036-.188.016-.386.029-.58.043-.122.009-.24.02-.364.028-.207.012-.422.02-.635.028-.12.005-.234.012-.354.016a35.605 35.605 0 0 1-2.069 0c-.12-.004-.234-.011-.352-.016-.214-.008-.43-.016-.637-.028-.122-.008-.238-.02-.36-.027-.195-.015-.394-.028-.584-.044-.11-.01-.215-.024-.324-.035-.19-.02-.384-.038-.568-.06l-.315-.044c-.176-.024-.355-.046-.525-.073-.1-.015-.192-.033-.29-.05-.167-.028-.335-.055-.494-.086-.096-.018-.183-.038-.276-.056-.151-.032-.305-.062-.45-.095-.09-.02-.173-.043-.26-.064-.138-.034-.277-.067-.407-.102-.082-.022-.157-.046-.235-.069a11.75 11.75 0 0 1-.368-.108c-.075-.024-.141-.049-.213-.073-.11-.037-.223-.075-.325-.113-.067-.025-.125-.051-.188-.077-.096-.038-.195-.076-.282-.115-.06-.027-.11-.054-.166-.08-.08-.039-.162-.077-.233-.116-.052-.028-.094-.055-.142-.084-.063-.038-.13-.075-.185-.113-.043-.029-.075-.058-.113-.086-.048-.037-.098-.073-.139-.11-.032-.029-.054-.057-.08-.087-.033-.035-.069-.07-.093-.104-.02-.03-.031-.058-.046-.086-.018-.035-.039-.068-.049-.102l-.015-.113c.076-.977 4.074-2.736 9.748-2.736zm12.182 12.124c-.118-.628-.84-1.291-2.31-2.128l.963-7.16a.531.531 0 0 0 .005-.073C22.16 1.581 16.447 0 11.32 0 6.194 0 .482 1.581.482 3.851a.58.58 0 0 0 .005.072L2.819 21.25c.071 2.002 5.236 2.75 8.5 2.75 1.805 0 3.615-.188 5.098-.531.598-.138 1.133-.3 1.592-.48 1.18-.467 1.789-1.053 1.813-1.739l.945-7.018c.557.131 1.016.197 1.389.197.54 0 .902-.137 1.134-.413a.956.956 0 0 0 .21-.804Z"/></symbol>
-    <symbol id="i-amazonwebservices" viewBox="0 0 24 24"><path d="M6.763 10.036c0 .296.032.535.088.71.064.176.144.368.256.576.04.063.056.127.056.183 0 .08-.048.16-.152.24l-.503.335a.383.383 0 0 1-.208.072c-.08 0-.16-.04-.239-.112a2.47 2.47 0 0 1-.287-.375 6.18 6.18 0 0 1-.248-.471c-.622.734-1.405 1.101-2.347 1.101-.67 0-1.205-.191-1.596-.574-.391-.384-.59-.894-.59-1.533 0-.678.239-1.23.726-1.644.487-.415 1.133-.623 1.955-.623.272 0 .551.024.846.064.296.04.6.104.918.176v-.583c0-.607-.127-1.03-.375-1.277-.255-.248-.686-.367-1.3-.367-.28 0-.568.031-.863.103-.295.072-.583.16-.862.272a2.287 2.287 0 0 1-.28.104.488.488 0 0 1-.127.023c-.112 0-.168-.08-.168-.247v-.391c0-.128.016-.224.056-.28a.597.597 0 0 1 .224-.167c.279-.144.614-.264 1.005-.36a4.84 4.84 0 0 1 1.246-.151c.95 0 1.644.216 2.091.647.439.43.662 1.085.662 1.963v2.586zm-3.24 1.214c.263 0 .534-.048.822-.144.287-.096.543-.271.758-.51.128-.152.224-.32.272-.512.047-.191.08-.423.08-.694v-.335a6.66 6.66 0 0 0-.735-.136 6.02 6.02 0 0 0-.75-.048c-.535 0-.926.104-1.19.32-.263.215-.39.518-.39.917 0 .375.095.655.295.846.191.2.47.296.838.296zm6.41.862c-.144 0-.24-.024-.304-.08-.064-.048-.12-.16-.168-.311L7.586 5.55a1.398 1.398 0 0 1-.072-.32c0-.128.064-.2.191-.2h.783c.151 0 .255.025.31.08.065.048.113.16.16.312l1.342 5.284 1.245-5.284c.04-.16.088-.264.151-.312a.549.549 0 0 1 .32-.08h.638c.152 0 .256.025.32.08.063.048.12.16.151.312l1.261 5.348 1.381-5.348c.048-.16.104-.264.16-.312a.52.52 0 0 1 .311-.08h.743c.127 0 .2.065.2.2 0 .04-.009.08-.017.128a1.137 1.137 0 0 1-.056.2l-1.923 6.17c-.048.16-.104.263-.168.311a.51.51 0 0 1-.303.08h-.687c-.151 0-.255-.024-.32-.08-.063-.056-.119-.16-.15-.32l-1.238-5.148-1.23 5.14c-.04.16-.087.264-.15.32-.065.056-.177.08-.32.08zm10.256.215c-.415 0-.83-.048-1.229-.143-.399-.096-.71-.2-.918-.32-.128-.071-.215-.151-.247-.223a.563.563 0 0 1-.048-.224v-.407c0-.167.064-.247.183-.247.048 0 .096.008.144.024.048.016.12.048.2.08.271.12.566.215.878.279.319.064.63.096.95.096.502 0 .894-.088 1.165-.264a.86.86 0 0 0 .415-.758.777.777 0 0 0-.215-.559c-.144-.151-.416-.287-.807-.415l-1.157-.36c-.583-.183-1.014-.454-1.277-.813a1.902 1.902 0 0 1-.4-1.158c0-.335.073-.63.216-.886.144-.255.335-.479.575-.654.24-.184.51-.32.83-.415.32-.096.655-.136 1.006-.136.175 0 .359.008.535.032.183.024.35.056.518.088.16.04.312.08.455.127.144.048.256.096.336.144a.69.69 0 0 1 .24.2.43.43 0 0 1 .071.263v.375c0 .168-.064.256-.184.256a.83.83 0 0 1-.303-.096 3.652 3.652 0 0 0-1.532-.311c-.455 0-.815.071-1.062.223-.248.152-.375.383-.375.71 0 .224.08.416.24.567.159.152.454.304.877.44l1.134.358c.574.184.99.44 1.237.767.247.327.367.702.367 1.117 0 .343-.072.655-.207.926-.144.272-.336.511-.583.703-.248.2-.543.343-.886.447-.36.111-.734.167-1.142.167zM21.698 16.207c-2.626 1.94-6.442 2.969-9.722 2.969-4.598 0-8.74-1.7-11.87-4.526-.247-.223-.024-.527.272-.351 3.384 1.963 7.559 3.153 11.877 3.153 2.914 0 6.114-.607 9.06-1.852.439-.2.814.287.383.607zM22.792 14.961c-.336-.43-2.22-.207-3.074-.103-.255.032-.295-.192-.063-.36 1.5-1.053 3.967-.75 4.254-.399.287.36-.08 2.826-1.485 4.007-.215.184-.423.088-.327-.151.32-.79 1.03-2.57.695-2.994z"/></symbol>
-    <symbol id="i-argo" viewBox="0 0 24 24"><path d="M12.581 0c.436.037.871.1 1.299.186 1.679.383 3.121 1.213 4.382 2.365 1.161 1.06 1.917 2.372 2.335 3.881.089.321.216.56.586.624.205.035.238.245.239.43.003.646.002 1.294.002 1.94l-.002 1.21c-.001.356-.116.479-.466.474-.211-.003-.293.119-.344.291-.146.489-.33.966-.552 1.426-.818 1.682-2.084 2.938-3.688 3.87-.077.045-.155.088-.233.131-.252.137-.258.146-.155.415.114.299.358.529.664.625.269.096.553.134.827.21a.672.672 0 0 1 .236.094c-.066.082-.156.067-.231.082-.36.073-.713.184-1.086.17a1.275 1.275 0 0 1-.438-.064c-.114-.045-.152-.006-.176.109a5.354 5.354 0 0 0-.084.92c-.015.617-.071 1.23-.112 1.844-.042.598-.018.651.558.842.281.094.563.187.842.286.069.024.15.038.192.117-.04.057-.098.035-.146.035-.493.003-.985.005-1.478.001-.524-.005-.806-.282-.845-.803-.055-.762-.12-1.524-.182-2.286a.947.947 0 0 0-.026-.12c-.079.455-.065.879-.084 1.298-.023.528-.008 1.057-.007 1.584 0 .27.086.388.335.483.359.135.711.295 1.114.262.141-.012.276.062.402.129.032.017.073.033.069.073-.004.043-.049.047-.084.045-.657-.019-1.317.065-1.972-.028-.323-.046-.533-.236-.631-.552-.094-.303-.114-.617-.137-.93-.046-.626-.078-1.253-.116-1.88a.222.222 0 0 0-.061-.171.282.282 0 0 0-.031.193c-.002.956-.002 1.911-.001 2.866 0 .388.123.575.494.708.481.172.976.298 1.47.423.11.028.225.047.242.192h-1.852c-.051-.01-.103-.022-.155-.03-.701-.1-1.001-.372-1.143-1.042l-.067-.331-.226-1.103c-.069.12-.118.25-.144.386-.083.399-.151.802-.243 1.2-.113.493-.444.763-.932.857l-.33.063H8.558c.057-.171.216-.185.355-.221.476-.127.96-.223 1.417-.409a.603.603 0 0 0 .397-.521c.058-.435.002-.865-.013-1.296a1.528 1.528 0 0 0-.078-.315.405.405 0 0 0-.071.207c-.026.296-.049.591-.075.886-.038.432-.273.716-.679.81a1.702 1.702 0 0 1-.37.045c-.557.003-1.115-.001-1.673-.005-.048 0-.109.019-.148-.065.178-.103.377-.168.582-.187a5.67 5.67 0 0 0 .939-.193c.42-.114.522-.249.512-.687-.023-.931-.091-1.86-.069-2.791.004-.184.001-.368.001-.551a2.387 2.387 0 0 0-.05.385 40.299 40.299 0 0 1-.186 2.623c-.052.513-.296.748-.804.805-.446.051-.889.002-1.332-.02-.108-.006-.234.012-.339-.064.043-.066.106-.07.16-.087.362-.115.725-.224 1.086-.344.246-.081.35-.235.355-.492a2.241 2.241 0 0 0-.003-.232 45.315 45.315 0 0 1-.105-2.149 5.487 5.487 0 0 0-.035-.478c-.024-.188-.131-.287-.295-.258-.505.092-.99-.006-1.473-.139-.059-.016-.134-.007-.178-.088a.986.986 0 0 1 .285-.09c.255-.052.507-.121.753-.208.312-.112.564-.347.695-.651.089-.203.056-.317-.112-.398-1.418-.683-2.512-1.73-3.391-3.017a8.152 8.152 0 0 1-1.123-2.447c-.067-.246-.156-.3-.383-.26-.306.053-.401.006-.535-.273v-3.49c.144-.303.205-.341.534-.329.235.01.247-.004.309-.242.396-1.508 1.082-2.861 2.171-3.988C6.9 1.42 8.523.631 10.34.203c.456-.108.922-.15 1.387-.203h.854Zm7.974 8.948a7.34 7.34 0 0 0-.048-.938 8.353 8.353 0 0 0-.099-.65c-.598-2.964-2.344-5.02-5.051-6.268-1.553-.715-3.21-.835-4.878-.511-3.248.633-5.396 2.583-6.539 5.652-.436 1.173-.495 2.406-.37 3.65.087.935.339 1.846.745 2.694.585 1.213 1.444 2.207 2.477 3.058.343.286.719.528 1.121.719.235.111.247.105.245-.146.006-.16.003-.32-.009-.48-.125-1.02-.142-2.045-.169-3.069a.392.392 0 0 0-.184-.353c-.385-.268-.713-.592-.921-1.019-.474-.97-.372-2.361.813-3.215.136-.097.217-.19.198-.373a1.724 1.724 0 0 1 .031-.442c.177-1.187.748-2.138 1.722-2.84.68-.492 1.442-.772 2.286-.782.483-.007.953.11 1.414.244 1.609.467 2.846 2.07 2.845 3.697a.64.64 0 0 0 .268.565c.463.371.821.83.943 1.426.22 1.077-.083 1.982-.979 2.634-.266.194-.347.406-.333.698.002.047 0 .095-.002.142l-.062 1.439c-.025.586-.138 1.165-.117 1.754.008.223.006.226.201.128a7.46 7.46 0 0 0 2.393-1.903c1.32-1.577 2.074-3.372 2.059-5.511ZM9.117 12.102c1.489.021 2.443-1.578 1.716-2.879a1.937 1.937 0 0 0-1.699-.991c-1.094-.004-1.954.822-1.958 1.881-.005 1.148.813 1.985 1.941 1.989Zm5.794 0c1.101.002 1.935-.823 1.935-1.917 0-1.091-.846-1.949-1.92-1.947-1.064.003-1.94.866-1.943 1.915-.003 1.105.831 1.948 1.928 1.949Zm-1.472 1.937c-.208.128-.407.277-.63.384-.536.257-1.063.257-1.579-.048-.158-.094-.308-.201-.464-.298-.047-.028-.092-.103-.15-.062-.044.03-.01.1-.001.151.037.179.064.362.082.544.027.565.293.992.742 1.31a.984.984 0 0 0 .791.186c.565-.119 1.025-.614 1.124-1.218.043-.266.005-.544.109-.803a.133.133 0 0 0-.024-.146Zm-8.78-4.92c-.012-1.102.143-2.055.54-2.961.633-1.443 1.642-2.553 2.98-3.374a.378.378 0 0 1 .459.067c.06.06.036.118.01.178a1.09 1.09 0 0 1-.48.51c-1.079.639-1.829 1.571-2.357 2.688a6.325 6.325 0 0 0-.618 2.986c.055 1.309.439 2.516 1.213 3.588.088.104.148.23.173.365.01.08.059.168-.031.228a.312.312 0 0 1-.288.041.502.502 0 0 1-.234-.185c-.72-.979-1.193-2.056-1.331-3.273-.036-.326-.004-.653-.036-.858ZM8.94 2.34a.373.373 0 0 1 .378-.382c.211.001.409.226.416.473.004.138-.309.39-.476.386-.189-.005-.318-.2-.318-.477Zm-.465 7.48a.609.609 0 0 1 .586-.631c.38-.003.671.271.675.633.004.356-.27.622-.639.621-.38-.002-.621-.241-.622-.623Zm6.496.623c-.381-.002-.625-.255-.621-.646a.635.635 0 0 1 .596-.613.656.656 0 0 1 .669.643c.001.354-.275.618-.644.616Z"/></symbol>
-    <symbol id="i-docker" viewBox="0 0 24 24"><path d="M20.5 5A2.5 2.5 0 0 0 18 7.5 2.5 2.5 0 0 0 15.5 5H12v2a3 3 0 0 0 3 3h1.5v1.5H15A4.5 4.5 0 0 1 10.5 7V5H4a4 4 0 0 0-4 4v6a4 4 0 0 0 4 4h11a4 4 0 0 0 4-4v-5h2a3 3 0 0 0 3-3V5Z"/></symbol>
-    <symbol id="i-flask" viewBox="0 0 24 24"><path d="M10.773 2.878c-.013 1.434.322 4.624.445 5.734l-8.558 3.83c-.56-.959-.98-2.304-1.237-3.38l-.06.027c-.205.09-.406.053-.494-.088l-.011-.018-.82-1.506c-.058-.105-.05-.252.024-.392a.78.78 0 0 1 .358-.331l9.824-4.207c.146-.064.299-.063.4.004.106.062.127.128.13.327Zm.68 7c.523 1.97.675 2.412.832 2.818l-7.263 3.7a19.35 19.35 0 0 1-1.81-2.83l8.24-3.689Zm12.432 8.786h.003c.283.402-.047.657-.153.698l-.947.37c.037.125.035.319-.217.414l-.736.287c-.229.09-.398-.059-.42-.2l-.025-.125c-4.427 1.784-7.94 1.685-10.696.647-1.981-.745-3.576-1.983-4.846-3.379l6.948-3.54c.721 1.431 1.586 2.454 2.509 3.178 2.086 1.638 4.415 1.712 5.793 1.563l-.047-.233c-.015-.077.007-.135.086-.165l.734-.288a.302.302 0 0 1 .342.086l.748-.288a.306.306 0 0 1 .341.086l.583.89Z"/></symbol>
-    <symbol id="i-git" viewBox="0 0 24 24"><path d="M13.09 23.549a1.54 1.54 0 0 1-2.18 0L.451 13.089a1.54 1.54 0 0 1 0-2.179l7.191-7.19 2.733 2.733a1.85 1.85 0 0 0 .964 2.326v6.66a1.849 1.849 0 1 0 1.54 0V8.957l2.508 2.508a1.85 1.85 0 1 0 1.09-1.09l-2.634-2.634a1.85 1.85 0 0 0-2.378-2.377L8.73 2.63 10.91.451a1.54 1.54 0 0 1 2.179 0l10.459 10.46a1.54 1.54 0 0 1 0 2.179z"/></symbol>
-    <symbol id="i-github" viewBox="0 0 24 24"><path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/></symbol>
-    <symbol id="i-githubactions" viewBox="0 0 24 24"><path d="M10.984 13.836a.5.5 0 0 1-.353-.146l-.745-.743a.5.5 0 1 1 .706-.708l.392.391 1.181-1.18a.5.5 0 0 1 .708.707l-1.535 1.533a.504.504 0 0 1-.354.146zm9.353-.147l1.534-1.532a.5.5 0 0 0-.707-.707l-1.181 1.18-.392-.391a.5.5 0 1 0-.706.708l.746.743a.497.497 0 0 0 .706-.001zM4.527 7.452l2.557-1.585A1 1 0 0 0 7.09 4.17L4.533 2.56A1 1 0 0 0 3 3.406v3.196a1.001 1.001 0 0 0 1.527.85zm2.03-2.436L4 6.602V3.406l2.557 1.61zM24 12.5c0 1.93-1.57 3.5-3.5 3.5a3.503 3.503 0 0 1-3.46-3h-2.08a3.503 3.503 0 0 1-3.46 3 3.502 3.502 0 0 1-3.46-3h-.558c-.972 0-1.85-.399-2.482-1.042V17c0 1.654 1.346 3 3 3h.04c.244-1.693 1.7-3 3.46-3 1.93 0 3.5 1.57 3.5 3.5S13.43 24 11.5 24a3.502 3.502 0 0 1-3.46-3H8c-2.206 0-4-1.794-4-4V9.899A5.008 5.008 0 0 1 0 5c0-2.757 2.243-5 5-5s5 2.243 5 5a5.005 5.005 0 0 1-4.952 4.998A2.482 2.482 0 0 0 7.482 12h.558c.244-1.693 1.7-3 3.46-3a3.502 3.502 0 0 1 3.46 3h2.08a3.503 3.503 0 0 1 3.46-3c1.93 0 3.5 1.57 3.5 3.5zm-15 8c0 1.378 1.122 2.5 2.5 2.5s2.5-1.122 2.5-2.5-1.122-2.5-2.5-2.5S9 19.122 9 20.5zM5 9c2.206 0 4-1.794 4-4S7.206 1 5 1 1 2.794 1 5s1.794 4 4 4zm9 3.5c0-1.378-1.122-2.5-2.5-2.5S9 11.122 9 12.5s1.122 2.5 2.5 2.5 2.5-1.122 2.5-2.5zm9 0c0-1.378-1.122-2.5-2.5-2.5S18 11.122 18 12.5s1.122 2.5 2.5 2.5 2.5-1.122 2.5-2.5zm-13 8a.5.5 0 1 0 1 0 .5.5 0 0 0-1 0zm2 0a.5.5 0 1 0 1 0 .5.5 0 0 0-1 0zm12 0c0 1.93-1.57 3.5-3.5 3.5a3.503 3.503 0 0 1-3.46-3.002c-.007.001-.013.005-.021.005l-.506.017h-.017a.5.5 0 0 1-.016-.999l.506-.017c.018-.002.035.006.052.007A3.503 3.503 0 0 1 20.5 17c1.93 0 3.5 1.57 3.5 3.5zm-1 0c0-1.378-1.122-2.5-2.5-2.5S18 19.122 18 20.5s1.122 2.5 2.5 2.5 2.5-1.122 2.5-2.5z"/></symbol>
-    <symbol id="i-grafana" viewBox="0 0 24 24"><path d="M23.02 10.59a8.578 8.578 0 0 0-.862-3.034 8.911 8.911 0 0 0-1.789-2.445c.337-1.342-.413-2.505-.413-2.505-1.292-.08-2.113.4-2.416.62-.052-.02-.102-.044-.154-.064-.22-.089-.446-.172-.677-.247-.231-.073-.47-.14-.711-.197a9.867 9.867 0 0 0-.875-.161C14.557.753 12.94 0 12.94 0c-1.804 1.145-2.147 2.744-2.147 2.744l-.018.093c-.098.029-.2.057-.298.088-.138.042-.275.094-.413.143-.138.055-.275.107-.41.166a8.869 8.869 0 0 0-1.557.87l-.063-.029c-2.497-.955-4.716.195-4.716.195-.203 2.658.996 4.33 1.235 4.636a11.608 11.608 0 0 0-.607 2.635C1.636 12.677.953 15.014.953 15.014c1.926 2.214 4.171 2.351 4.171 2.351.003-.002.006-.002.006-.005.285.509.615.994.986 1.446.156.19.32.371.488.548-.704 2.009.099 3.68.099 3.68 2.144.08 3.553-.937 3.849-1.173a9.784 9.784 0 0 0 3.164.501h.08l.055-.003.107-.002.103-.005.003.002c1.01 1.44 2.788 1.646 2.788 1.646 1.264-1.332 1.337-2.653 1.337-2.94v-.058c0-.02-.003-.039-.003-.06.265-.187.52-.387.758-.6a7.875 7.875 0 0 0 1.415-1.7c1.43.083 2.437-.885 2.437-.885-.236-1.49-1.085-2.216-1.264-2.354l-.018-.013-.016-.013a.217.217 0 0 1-.031-.02c.008-.092.016-.18.02-.27.011-.162.016-.323.016-.48v-.253l-.005-.098-.008-.135a1.891 1.891 0 0 0-.01-.13c-.003-.042-.008-.083-.013-.125l-.016-.124-.018-.122a6.215 6.215 0 0 0-2.032-3.73 6.015 6.015 0 0 0-3.222-1.46 6.292 6.292 0 0 0-.85-.048l-.107.002h-.063l-.044.003-.104.008a4.777 4.777 0 0 0-3.335 1.695c-.332.4-.592.84-.768 1.297a4.594 4.594 0 0 0-.312 1.817l.003.091c.005.055.007.11.013.164a3.615 3.615 0 0 0 .698 1.82 3.53 3.53 0 0 0 1.827 1.282c.33.098.66.14.971.137.039 0 .078 0 .114-.002l.063-.003c.02 0 .041-.003.062-.003.034-.002.065-.007.099-.01.007 0 .018-.003.028-.003l.031-.005.06-.008a1.18 1.18 0 0 0 .112-.02c.036-.008.072-.013.109-.024a2.634 2.634 0 0 0 .914-.415c.028-.02.056-.041.085-.065a.248.248 0 0 0 .039-.35.244.244 0 0 0-.309-.06l-.078.042c-.09.044-.184.083-.283.116a2.476 2.476 0 0 1-.475.096c-.028.003-.054.006-.083.006l-.083.002c-.026 0-.054 0-.08-.002l-.102-.006h-.012l-.024.006c-.016-.003-.031-.003-.044-.006-.031-.002-.06-.007-.091-.01a2.59 2.59 0 0 1-.724-.213 2.557 2.557 0 0 1-.667-.438 2.52 2.52 0 0 1-.805-1.475 2.306 2.306 0 0 1-.029-.444l.006-.122v-.023l.002-.031c.003-.021.003-.04.005-.06a3.163 3.163 0 0 1 1.352-2.29 3.12 3.12 0 0 1 .937-.43 2.946 2.946 0 0 1 .776-.101h.06l.07.002.045.003h.026l.07.005a4.041 4.041 0 0 1 1.635.49 3.94 3.94 0 0 1 1.602 1.662 3.77 3.77 0 0 1 .397 1.414l.005.076.003.075c.002.026.002.05.002.075 0 .024.003.052 0 .07v.065l-.002.073-.008.174a6.195 6.195 0 0 1-.08.639 5.1 5.1 0 0 1-.267.927 5.31 5.31 0 0 1-.624 1.13 5.052 5.052 0 0 1-3.237 2.014 4.82 4.82 0 0 1-.649.066l-.039.003h-.287a6.607 6.607 0 0 1-1.716-.265 6.776 6.776 0 0 1-3.4-2.274 6.75 6.75 0 0 1-.746-1.15 6.616 6.616 0 0 1-.714-2.596l-.005-.083-.002-.02v-.056l-.003-.073v-.096l-.003-.104v-.07l.003-.163c.008-.22.026-.45.054-.678a8.707 8.707 0 0 1 .28-1.355c.128-.444.286-.872.473-1.277a7.04 7.04 0 0 1 1.456-2.1 5.925 5.925 0 0 1 .953-.763c.169-.111.343-.213.524-.306.089-.05.182-.091.273-.135.047-.02.093-.042.138-.062a7.177 7.177 0 0 1 .714-.267l.145-.045c.049-.015.098-.026.148-.041.098-.029.197-.052.296-.076.049-.013.1-.02.15-.033l.15-.032.151-.028.076-.013.075-.01.153-.024c.057-.01.114-.013.171-.023l.169-.021c.036-.003.073-.008.106-.01l.073-.008.036-.003.042-.002c.057-.003.114-.008.171-.01l.086-.006h.023l.037-.003.145-.007a7.999 7.999 0 0 1 1.708.125 7.917 7.917 0 0 1 2.048.68 8.253 8.253 0 0 1 1.672 1.09l.09.077.089.078c.06.052.114.107.171.159.057.052.112.106.166.16.052.055.107.107.159.164a8.671 8.671 0 0 1 1.41 1.978c.012.026.028.052.04.078l.04.078.075.156c.023.051.05.1.07.153l.065.15a8.848 8.848 0 0 1 .45 1.34.19.19 0 0 0 .201.142.186.186 0 0 0 .172-.184c.01-.246.002-.532-.024-.856z"/></symbol>
-    <symbol id="i-helm" viewBox="0 0 24 24"><path d="M12.337 0c-.475 0-.861 1.016-.861 2.269 0 .527.069 1.011.183 1.396a8.514 8.514 0 0 0-3.961 1.22 5.229 5.229 0 0 0-.595-1.093c-.606-.866-1.34-1.436-1.79-1.43a.381.381 0 0 0-.217.066c-.39.273-.123 1.326.596 2.353.267.381.559.705.84.948a8.683 8.683 0 0 0-1.528 1.716h1.734a7.179 7.179 0 0 1 5.381-2.421 7.18 7.18 0 0 1 5.382 2.42h1.733a8.687 8.687 0 0 0-1.32-1.53c.35-.249.735-.643 1.078-1.133.719-1.027.986-2.08.596-2.353a.382.382 0 0 0-.217-.065c-.45-.007-1.184.563-1.79 1.43a4.897 4.897 0 0 0-.676 1.325 8.52 8.52 0 0 0-3.899-1.42c.12-.39.193-.887.193-1.429 0-1.253-.386-2.269-.862-2.269zM1.624 9.443v5.162h1.358v-1.968h1.64v1.968h1.357V9.443H4.62v1.838H2.98V9.443zm5.912 0v5.162h3.21v-1.108H8.893v-.95h1.64v-1.142h-1.64v-.84h1.853V9.443zm4.698 0v5.162h3.218v-1.362h-1.86v-3.8zm4.706 0v5.162h1.364v-2.643l1.357 1.225 1.35-1.232v2.65h1.365V9.443h-.614l-2.1 1.914-2.109-1.914zm-11.82 7.28a8.688 8.688 0 0 0 1.412 1.548 5.206 5.206 0 0 0-.841.948c-.719 1.027-.985 2.08-.596 2.353.39.273 1.289-.338 2.007-1.364a5.23 5.23 0 0 0 .595-1.092 8.514 8.514 0 0 0 3.961 1.219 5.01 5.01 0 0 0-.183 1.396c0 1.253.386 2.269.861 2.269.476 0 .862-1.016.862-2.269 0-.542-.072-1.04-.193-1.43a8.52 8.52 0 0 0 3.9-1.42c.121.4.352.865.675 1.327.719 1.026 1.617 1.637 2.007 1.364.39-.273.123-1.326-.596-2.353-.343-.49-.727-.885-1.077-1.135a8.69 8.69 0 0 0 1.202-1.36h-1.771a7.174 7.174 0 0 1-5.227 2.252 7.174 7.174 0 0 1-5.226-2.252z"/></symbol>
-    <symbol id="i-kubernetes" viewBox="0 0 24 24"><path d="M10.204 14.35l.007.01-.999 2.413a5.171 5.171 0 0 1-2.075-2.597l2.578-.437.004.005a.44.44 0 0 1 .484.606zm-.833-2.129a.44.44 0 0 0 .173-.756l.002-.011L7.585 9.7a5.143 5.143 0 0 0-.73 3.255l2.514-.725.002-.009zm1.145-1.98a.44.44 0 0 0 .699-.337l.01-.005.15-2.62a5.144 5.144 0 0 0-3.01 1.442l2.147 1.523.004-.002zm.76 2.75l.723.349.722-.347.18-.78-.5-.623h-.804l-.5.623.179.779zm1.5-3.095a.44.44 0 0 0 .7.336l.008.003 2.134-1.513a5.188 5.188 0 0 0-2.992-1.442l.148 2.615.002.001zm10.876 5.97l-5.773 7.181a1.6 1.6 0 0 1-1.248.594l-9.261.003a1.6 1.6 0 0 1-1.247-.596l-5.776-7.18a1.583 1.583 0 0 1-.307-1.34L2.1 5.573c.108-.47.425-.864.863-1.073L11.305.513a1.606 1.606 0 0 1 1.385 0l8.345 3.985c.438.209.755.604.863 1.073l2.062 8.955c.108.47-.005.963-.308 1.34zm-3.289-2.057c-.042-.01-.103-.026-.145-.034-.174-.033-.315-.025-.479-.038-.35-.037-.638-.067-.895-.148-.105-.04-.18-.165-.216-.216l-.201-.059a6.45 6.45 0 0 0-.105-2.332 6.465 6.465 0 0 0-.936-2.163c.052-.047.15-.133.177-.159.008-.09.001-.183.094-.282.197-.185.444-.338.743-.522.142-.084.273-.137.415-.242.032-.024.076-.062.11-.089.24-.191.295-.52.123-.736-.172-.216-.506-.236-.745-.045-.034.027-.08.062-.111.088-.134.116-.217.23-.33.35-.246.25-.45.458-.673.609-.097.056-.239.037-.303.033l-.19.135a6.545 6.545 0 0 0-4.146-2.003l-.012-.223c-.065-.062-.143-.115-.163-.25-.022-.268.015-.557.057-.905.023-.163.061-.298.068-.475.001-.04-.001-.099-.001-.142 0-.306-.224-.555-.5-.555-.275 0-.499.249-.499.555l.001.014c0 .041-.002.092 0 .128.006.177.044.312.067.475.042.348.078.637.056.906a.545.545 0 0 1-.162.258l-.012.211a6.424 6.424 0 0 0-4.166 2.003 8.373 8.373 0 0 1-.18-.128c-.09.012-.18.04-.297-.029-.223-.15-.427-.358-.673-.608-.113-.12-.195-.234-.329-.349-.03-.026-.077-.062-.111-.088a.594.594 0 0 0-.348-.132.481.481 0 0 0-.398.176c-.172.216-.117.546.123.737l.007.005.104.083c.142.105.272.159.414.242.299.185.546.338.743.522.076.082.09.226.1.288l.16.143a6.462 6.462 0 0 0-1.02 4.506l-.208.06c-.055.072-.133.184-.215.217-.257.081-.546.11-.895.147-.164.014-.305.006-.48.039-.037.007-.09.02-.133.03l-.004.002-.007.002c-.295.071-.484.342-.423.608.061.267.349.429.645.365l.007-.001.01-.003.129-.029c.17-.046.294-.113.448-.172.33-.118.604-.217.87-.256.112-.009.23.069.288.101l.217-.037a6.5 6.5 0 0 0 2.88 3.596l-.09.218c.033.084.069.199.044.282-.097.252-.263.517-.452.813-.091.136-.185.242-.268.399-.02.037-.045.095-.064.134-.128.275-.034.591.213.71.248.12.556-.007.69-.282v-.002c.02-.039.046-.09.062-.127.07-.162.094-.301.144-.458.132-.332.205-.68.387-.897.05-.06.13-.082.215-.105l.113-.205a6.453 6.453 0 0 0 4.609.012l.106.192c.086.028.18.042.256.155.136.232.229.507.342.84.05.156.074.295.145.457.016.037.043.09.062.129.133.276.442.402.69.282.247-.118.341-.435.213-.71-.02-.039-.045-.096-.065-.134-.083-.156-.177-.261-.268-.398-.19-.296-.346-.541-.443-.793-.04-.13.007-.21.038-.294-.018-.022-.059-.144-.083-.202a6.499 6.499 0 0 0 2.88-3.622c.064.01.176.03.213.038.075-.05.144-.114.28-.104.266.039.54.138.87.256.154.06.277.128.448.173.036.01.088.019.13.028l.009.003.007.001c.297.064.584-.098.645-.365.06-.266-.128-.537-.423-.608zM16.4 9.701l-1.95 1.746v.005a.44.44 0 0 0 .173.757l.003.01 2.526.728a5.199 5.199 0 0 0-.108-1.674A5.208 5.208 0 0 0 16.4 9.7zm-4.013 5.325a.437.437 0 0 0-.404-.232.44.44 0 0 0-.372.233h-.002l-1.268 2.292a5.164 5.164 0 0 0 3.326.003l-1.27-2.296h-.01zm1.888-1.293a.44.44 0 0 0-.27.036.44.44 0 0 0-.214.572l-.003.004 1.01 2.438a5.15 5.15 0 0 0 2.081-2.615l-2.6-.44-.004.005z"/></symbol>
-    <symbol id="i-postgresql" viewBox="0 0 24 24"><path d="M23.5594 14.7228a.5269.5269 0 0 0-.0563-.1191c-.139-.2632-.4768-.3418-1.0074-.2321-1.6533.3411-2.2935.1312-2.5256-.0191 1.342-2.0482 2.445-4.522 3.0411-6.8297.2714-1.0507.7982-3.5237.1222-4.7316a1.5641 1.5641 0 0 0-.1509-.235C21.6931.9086 19.8007.0248 17.5099.0005c-1.4947-.0158-2.7705.3461-3.1161.4794a9.449 9.449 0 0 0-.5159-.0816 8.044 8.044 0 0 0-1.3114-.1278c-1.1822-.0184-2.2038.2642-3.0498.8406-.8573-.3211-4.7888-1.645-7.2219.0788C.9359 2.1526.3086 3.8733.4302 6.3043c.0409.818.5069 3.334 1.2423 5.7436.4598 1.5065.9387 2.7019 1.4334 3.582.553.9942 1.1259 1.5933 1.7143 1.7895.4474.1491 1.1327.1441 1.8581-.7279.8012-.9635 1.5903-1.8258 1.9446-2.2069.4351.2355.9064.3625 1.39.3772a.0569.0569 0 0 0 .0004.0041 11.0312 11.0312 0 0 0-.2472.3054c-.3389.4302-.4094.5197-1.5002.7443-.3102.064-1.1344.2339-1.1464.8115-.0025.1224.0329.2309.0919.3268.2269.4231.9216.6097 1.015.6331 1.3345.3335 2.5044.092 3.3714-.6787-.017 2.231.0775 4.4174.3454 5.0874.2212.5529.7618 1.9045 2.4692 1.9043.2505 0 .5263-.0291.8296-.0941 1.7819-.3821 2.5557-1.1696 2.855-2.9059.1503-.8707.4016-2.8753.5388-4.1012.0169-.0703.0357-.1207.057-.1362.0007-.0005.0697-.0471.4272.0307a.3673.3673 0 0 0 .0443.0068l.2539.0223.0149.001c.8468.0384 1.9114-.1426 2.5312-.4308.6438-.2988 1.8057-1.0323 1.5951-1.6698zM2.371 11.8765c-.7435-2.4358-1.1779-4.8851-1.2123-5.5719-.1086-2.1714.4171-3.6829 1.5623-4.4927 1.8367-1.2986 4.8398-.5408 6.108-.13-.0032.0032-.0066.0061-.0098.0094-2.0238 2.044-1.9758 5.536-1.9708 5.7495-.0002.0823.0066.1989.0162.3593.0348.5873.0996 1.6804-.0735 2.9184-.1609 1.1504.1937 2.2764.9728 3.0892.0806.0841.1648.1631.2518.2374-.3468.3714-1.1004 1.1926-1.9025 2.1576-.5677.6825-.9597.5517-1.0886.5087-.3919-.1307-.813-.5871-1.2381-1.3223-.4796-.839-.9635-2.0317-1.4155-3.5126zm6.0072 5.0871c-.1711-.0428-.3271-.1132-.4322-.1772.0889-.0394.2374-.0902.4833-.1409 1.2833-.2641 1.4815-.4506 1.9143-1.0002.0992-.126.2116-.2687.3673-.4426a.3549.3549 0 0 0 .0737-.1298c.1708-.1513.2724-.1099.4369-.0417.156.0646.3078.26.3695.4752.0291.1016.0619.2945-.0452.4444-.9043 1.2658-2.2216 1.2494-3.1676 1.0128zm2.094-3.988-.0525.141c-.133.3566-.2567.6881-.3334 1.003-.6674-.0021-1.3168-.2872-1.8105-.8024-.6279-.6551-.9131-1.5664-.7825-2.5004.1828-1.3079.1153-2.4468.079-3.0586-.005-.0857-.0095-.1607-.0122-.2199.2957-.2621 1.6659-.9962 2.6429-.7724.4459.1022.7176.4057.8305.928.5846 2.7038.0774 3.8307-.3302 4.7363-.084.1866-.1633.3629-.2311.5454zm7.3637 4.5725c-.0169.1768-.0358.376-.0618.5959l-.146.4383a.3547.3547 0 0 0-.0182.1077c-.0059.4747-.054.6489-.115.8693-.0634.2292-.1353.4891-.1794 1.0575-.11 1.4143-.8782 2.2267-2.4172 2.5565-1.5155.3251-1.7843-.4968-2.0212-1.2217a6.5824 6.5824 0 0 0-.0769-.2266c-.2154-.5858-.1911-1.4119-.1574-2.5551.0165-.5612-.0249-1.9013-.3302-2.6462.0044-.2932.0106-.5909.019-.8918a.3529.3529 0 0 0-.0153-.1126 1.4927 1.4927 0 0 0-.0439-.208c-.1226-.4283-.4213-.7866-.7797-.9351-.1424-.059-.4038-.1672-.7178-.0869.067-.276.1831-.5875.309-.9249l.0529-.142c.0595-.16.134-.3257.213-.5012.4265-.9476 1.0106-2.2453.3766-5.1772-.2374-1.0981-1.0304-1.6343-2.2324-1.5098-.7207.0746-1.3799.3654-1.7088.5321a5.6716 5.6716 0 0 0-.1958.1041c.0918-1.1064.4386-3.1741 1.7357-4.4823a4.0306 4.0306 0 0 1 .3033-.276.3532.3532 0 0 0 .1447-.0644c.7524-.5706 1.6945-.8506 2.802-.8325.4091.0067.8017.0339 1.1742.081 1.939.3544 3.2439 1.4468 4.0359 2.3827.8143.9623 1.2552 1.9315 1.4312 2.4543-1.3232-.1346-2.2234.1268-2.6797.779-.9926 1.4189.543 4.1729 1.2811 5.4964.1353.2426.2522.4522.2889.5413.2403.5825.5515.9713.7787 1.2552.0696.087.1372.1714.1885.245-.4008.1155-1.1208.3825-1.0552 1.717-.0123.1563-.0423.4469-.0834.8148-.0461.2077-.0702.4603-.0994.7662zm.8905-1.6211c-.0405-.8316.2691-.9185.5967-1.0105a2.8566 2.8566 0 0 0 .135-.0406 1.202 1.202 0 0 0 .1342.103c.5703.3765 1.5823.4213 3.0068.1344-.2016.1769-.5189.3994-.9533.6011-.4098.1903-1.0957.333-1.7473.3636-.7197.0336-1.0859-.0807-1.1721-.151zm.5695-9.2712c-.0059.3508-.0542.6692-.1054 1.0017-.055.3576-.112.7274-.1264 1.1762-.0142.4368.0404.8909.0932 1.3301.1066.887.216 1.8003-.2075 2.7014a3.5272 3.5272 0 0 1-.1876-.3856c-.0527-.1276-.1669-.3326-.3251-.6162-.6156-1.1041-2.0574-3.6896-1.3193-4.7446.3795-.5427 1.3408-.5661 2.1781-.463zm.2284 7.0137a12.3762 12.3762 0 0 0-.0853-.1074l-.0355-.0444c.7262-1.1995.5842-2.3862.4578-3.4385-.0519-.4318-.1009-.8396-.0885-1.2226.0129-.4061.0666-.7543.1185-1.0911.0639-.415.1288-.8443.1109-1.3505.0134-.0531.0188-.1158.0118-.1902-.0457-.4855-.5999-1.938-1.7294-3.253-.6076-.7073-1.4896-1.4972-2.6889-2.0395.5251-.1066 1.2328-.2035 2.0244-.1859 2.0515.0456 3.6746.8135 4.8242 2.2824a.908.908 0 0 1 .0667.1002c.7231 1.3556-.2762 6.2751-2.9867 10.5405zm-8.8166-6.1162c-.025.1794-.3089.4225-.6211.4225a.5821.5821 0 0 1-.0809-.0056c-.1873-.026-.3765-.144-.5059-.3156-.0458-.0605-.1203-.178-.1055-.2844.0055-.0401.0261-.0985.0925-.1488.1182-.0894.3518-.1226.6096-.0867.3163.0441.6426.1938.6113.4186zm7.9305-.4114c.0111.0792-.049.201-.1531.3102-.0683.0717-.212.1961-.4079.2232a.5456.5456 0 0 1-.075.0052c-.2935 0-.5414-.2344-.5607-.3717-.024-.1765.2641-.3106.5611-.352.297-.0414.6111.0088.6356.1851z"/></symbol>
-    <symbol id="i-prometheus" viewBox="0 0 24 24"><path d="M12 0C5.373 0 0 5.372 0 12c0 6.627 5.373 12 12 12s12-5.373 12-12c0-6.628-5.373-12-12-12zm0 22.46c-1.885 0-3.414-1.26-3.414-2.814h6.828c0 1.553-1.528 2.813-3.414 2.813zm5.64-3.745H6.36v-2.046h11.28v2.046zm-.04-3.098H6.391c-.037-.043-.075-.086-.111-.13-1.155-1.401-1.427-2.133-1.69-2.879-.005-.025 1.4.287 2.395.511 0 0 .513.119 1.262.255-.72-.843-1.147-1.915-1.147-3.01 0-2.406 1.845-4.508 1.18-6.207.648.053 1.34 1.367 1.387 3.422.689-.951.977-2.69.977-3.755 0-1.103.727-2.385 1.454-2.429-.648 1.069.168 1.984.894 4.256.272.854.237 2.29.447 3.201.07-1.892.395-4.652 1.595-5.605-.529 1.2.079 2.702.494 3.424.671 1.164 1.078 2.047 1.078 3.716a4.642 4.642 0 01-1.11 2.996c.792-.149 1.34-.283 1.34-.283l2.573-.502s-.374 1.538-1.81 3.019z"/></symbol>
-    <symbol id="i-pytest" viewBox="0 0 24 24"><path d="M2.6152 0v.8867h3.8399V0zm5.0215 0v.8867h3.8418V0zm4.957 0v.8867h3.8418V0zm4.9356 0v.8867h3.8418V0zM2.4473 1.8945a.935.935 0 0 0-.9356.9356c0 .517.4185.9375.9356.9375h19.1054c.5171 0 .9356-.4204.9356-.9375a.935.935 0 0 0-.9356-.9356zm.168 2.8477V24H6.455V4.7422zm5.0214 0V20.543h3.8418V4.7422zm4.957 0V15.291h3.8497V4.7422zm4.9356 0v6.4941h3.8418V4.7422z"/></symbol>
-    <symbol id="i-python" viewBox="0 0 24 24"><path d="M11.858 0c-.978.005-1.913.088-2.736.234C6.7.662 6.26 1.558 6.26 3.21v2.182h5.725v.727H4.111c-1.664 0-3.121 1-3.577 2.903-.526 2.181-.549 3.542 0 5.82.407 1.694 1.379 2.902 3.043 2.902h1.969v-2.616c0-1.89 1.635-3.557 3.576-3.557h5.72c1.591 0 2.862-1.31 2.862-2.91v-5.45c0-1.553-1.309-2.718-2.863-2.977A18 18 0 0 0 11.858 0M8.762 1.755c.591 0 1.074.491 1.074 1.095 0 .601-.483 1.087-1.074 1.087A1.08 1.08 0 0 1 7.688 2.85c0-.604.48-1.095 1.074-1.095m9.656 4.364v2.543c0 1.971-1.671 3.63-3.577 3.63H9.122c-1.566 0-2.862 1.34-2.862 2.91v5.452c0 1.551 1.349 2.464 2.862 2.91 1.813.532 3.55.628 5.72 0 1.44-.418 2.862-1.258 2.862-2.91V18.47h-5.719v-.727h8.582c1.664 0 2.284-1.16 2.862-2.903.598-1.793.573-3.518 0-5.819-.41-1.656-1.196-2.903-2.862-2.903zm-3.216 13.807a1.08 1.08 0 0 1 1.074 1.088c0 .604-.48 1.094-1.074 1.094-.592 0-1.075-.49-1.075-1.094 0-.601.483-1.088 1.075-1.088"/></symbol>
-    <symbol id="i-react" viewBox="0 0 24 24"><path d="M14.23 12.004a2.236 2.236 0 0 1-2.235 2.236 2.236 2.236 0 0 1-2.236-2.236 2.236 2.236 0 0 1 2.235-2.236 2.236 2.236 0 0 1 2.236 2.236zm2.648-10.69c-1.346 0-3.107.96-4.888 2.622-1.78-1.653-3.542-2.602-4.887-2.602-.41 0-.783.093-1.106.278-1.375.793-1.683 3.264-.973 6.365C1.98 8.917 0 10.42 0 12.004c0 1.59 1.99 3.097 5.043 4.03-.704 3.113-.39 5.588.988 6.38.32.187.69.275 1.102.275 1.345 0 3.107-.96 4.888-2.624 1.78 1.654 3.542 2.603 4.887 2.603.41 0 .783-.09 1.106-.275 1.374-.792 1.683-3.263.973-6.365C22.02 15.096 24 13.59 24 12.004c0-1.59-1.99-3.097-5.043-4.032.704-3.11.39-5.587-.988-6.38-.318-.184-.688-.277-1.092-.278zm-.005 1.09v.006c.225 0 .406.044.558.127.666.382.955 1.835.73 3.704-.054.46-.142.945-.25 1.44-.96-.236-2.006-.417-3.107-.534-.66-.905-1.345-1.727-2.035-2.447 1.592-1.48 3.087-2.292 4.105-2.295zm-9.77.02c1.012 0 2.514.808 4.11 2.28-.686.72-1.37 1.537-2.02 2.442-1.107.117-2.154.298-3.113.538-.112-.49-.195-.964-.254-1.42-.23-1.868.054-3.32.714-3.707.19-.09.4-.127.563-.132zm4.882 3.05c.455.468.91.992 1.36 1.564-.44-.02-.89-.034-1.345-.034-.46 0-.915.01-1.36.034.44-.572.895-1.096 1.345-1.565zM12 8.1c.74 0 1.477.034 2.202.093.406.582.802 1.203 1.183 1.86.372.64.71 1.29 1.018 1.946-.308.655-.646 1.31-1.013 1.95-.38.66-.773 1.288-1.18 1.87-.728.063-1.466.098-2.21.098-.74 0-1.477-.035-2.202-.093-.406-.582-.802-1.204-1.183-1.86-.372-.64-.71-1.29-1.018-1.946.303-.657.646-1.313 1.013-1.954.38-.66.773-1.286 1.18-1.868.728-.064 1.466-.098 2.21-.098zm-3.635.254c-.24.377-.48.763-.704 1.16-.225.39-.435.782-.635 1.174-.265-.656-.49-1.31-.676-1.947.64-.15 1.315-.283 2.015-.386zm7.26 0c.695.103 1.365.23 2.006.387-.18.632-.405 1.282-.66 1.933-.2-.39-.41-.783-.64-1.174-.225-.392-.465-.774-.705-1.146zm3.063.675c.484.15.944.317 1.375.498 1.732.74 2.852 1.708 2.852 2.476-.005.768-1.125 1.74-2.857 2.475-.42.18-.88.342-1.355.493-.28-.958-.646-1.956-1.1-2.98.45-1.017.81-2.01 1.085-2.964zm-13.395.004c.278.96.645 1.957 1.1 2.98-.45 1.017-.812 2.01-1.086 2.964-.484-.15-.944-.318-1.37-.5-1.732-.737-2.852-1.706-2.852-2.474 0-.768 1.12-1.742 2.852-2.476.42-.18.88-.342 1.356-.494zm11.678 4.28c.265.657.49 1.312.676 1.948-.64.157-1.316.29-2.016.39.24-.375.48-.762.705-1.158.225-.39.435-.788.636-1.18zm-9.945.02c.2.392.41.783.64 1.175.23.39.465.772.705 1.143-.695-.102-1.365-.23-2.006-.386.18-.63.406-1.282.66-1.933zM17.92 16.32c.112.493.2.968.254 1.423.23 1.868-.054 3.32-.714 3.708-.147.09-.338.128-.563.128-1.012 0-2.514-.807-4.11-2.28.686-.72 1.37-1.536 2.02-2.44 1.107-.118 2.154-.3 3.113-.54zm-11.83.01c.96.234 2.006.415 3.107.532.66.905 1.345 1.727 2.035 2.446-1.595 1.483-3.092 2.295-4.11 2.295-.22-.005-.406-.05-.553-.132-.666-.38-.955-1.834-.73-3.703.054-.46.142-.944.25-1.438zm4.56.64c.44.02.89.034 1.345.034.46 0 .915-.01 1.36-.034-.44.572-.895 1.095-1.345 1.565-.455-.47-.91-.993-1.36-1.565z"/></symbol>
-    <symbol id="i-sonarqubecloud" viewBox="0 0 24 24"><path d="M12.2656.168c-.4273 0-.7676.3551-.7676.7773 0 .4222.3513.7676.7735.7676.0268-.0144.062-.004.0918-.0059 3.9749 0 7.3782 2.9452 7.9394 6.879.0567.3861.3859.664.7618.664.4676 0 .8328-.4084.7636-.8809C21.1588 3.6786 17.0963.168 12.3594.168Zm-.3027 3.0566c-1.7538 0-3.5063.6678-4.8399 2.004-1.3747 1.3747-2.0765 3.2193-1.994 5.1347-1.1431.2935-2.2292.8795-3.125 1.7754-2.6723 2.6722-2.6723 7.0184 0 9.6855 1.3335 1.3336 3.0899 2.002 4.8456 2.002 1.7558 0 3.505-.6684 4.8438-2.002.108-.1081.2075-.2266.3105-.3398 1.2563 1.4365 3.094 2.3476 5.1484 2.3476 3.7793 0 6.8477-3.0735 6.8477-6.8476 0-3.1511-2.1943-5.9-5.2012-6.6465.0721-1.8433-.5865-3.7089-1.9922-5.1094-1.336-1.3361-3.0899-2.0039-4.8437-2.0039Zm3.752 3.1074c2.0698 2.0699 2.0698 5.4354 0 7.5-.3038.3038-.3038.7932 0 1.0918.2973.2974.7873.3045 1.0918 0 .8753-.8753 1.4572-1.925 1.7558-3.037 2.2552.628 3.8926 2.7183 3.8926 5.1073 0 2.9246-2.3782 5.3028-5.3027 5.3008-2.9245-.002-5.3027-2.382-5.3027-5.3066 0-.4274-.3461-.7715-.7735-.7715a.7699.7699 0 0 0-.7715.7715c0 1.1482.2877 2.231.7871 3.1836-.1493.2008-.308.39-.4882.5703-2.0699 2.0698-5.4373 2.0698-7.502 0-2.0698-2.0698-2.0698-5.4321 0-7.502 2.0698-2.0698 5.4321-2.0698 7.502 0 .3037.3038.7912.3038 1.0898 0 .2986-.3037.3038-.7931 0-1.0918-1.385-1.385-3.2177-2.0436-5.0352-1.9922-.0206-1.4313.525-2.7996 1.5547-3.8242 1.035-1.0349 2.394-1.5527 3.752-1.5527 1.358 0 2.715.5178 3.75 1.5527zm-3.5566.0508c-.4274 0-.7676.3552-.7676.7774 0 .4388.3555.7675.7988.7675 1.0452 0 1.9038.8494 1.914 1.8946 0 .4222.3513.7675.778.7675s.767-.3551.767-.7773c-.0103-.9216-.3761-1.792-1.0352-2.441-.659-.6492-1.5231-.999-2.455-.9887Z"/></symbol>
-    <symbol id="i-terraform" viewBox="0 0 24 24"><path d="M1.44 0v7.575l6.561 3.79V3.787zm21.12 4.227l-6.561 3.791v7.574l6.56-3.787zM8.72 4.23v7.575l6.561 3.787V8.018zm0 8.405v7.575L15.28 24v-7.578z"/></symbol>
-    <symbol id="i-trivy" viewBox="0 0 24 24"><path d="M4.375 7.311 1.962 5.918a.1.1 0 0 1 0-.174L11.828.047a.343.343 0 0 1 .344 0l9.864 5.696a.1.1 0 0 1 0 .175L19.624 7.31a.962.962 0 0 1-.052-.074c-.914-1.478-2.124-2.592-3.596-3.31-4.088-1.994-9.164-.505-11.6 3.385ZM12.262 23.899v-3.14c5.693-2.087 9.01-7.766 7.588-12.985l2.436-1.42a.1.1 0 0 1 .151.088v11.645a.1.1 0 0 1-.05.087l-9.973 5.812a.1.1 0 0 1-.152-.087Zm-.559-3.141v3.14a.1.1 0 0 1-.151.086l-9.933-5.81a.114.114 0 0 1-.056-.099V6.436a.1.1 0 0 1 .15-.087l2.44 1.41c-1.455 5.307 1.846 10.993 7.55 13ZM7.013 8.834 4.807 7.561c2.306-3.665 7.094-5.066 10.95-3.186 1.385.676 2.526 1.727 3.39 3.124l.04.062-2.195 1.268a5.57 5.57 0 0 0-2.429-2.307c-2.603-1.27-5.901-.253-7.552 2.311Zm9.337 5.2c.813-1.371 1.088-2.99.798-4.685l2.255-1.314c1.245 4.86-1.864 10.169-7.14 12.192v-3.072c1.86-.67 3.272-1.747 4.087-3.12ZM4.6 8.018l2.27 1.31c-.225 1.571.112 3.204.951 4.606.919 1.536 2.225 2.629 3.881 3.25v3.045C6.327 18.25 3.297 13.042 4.601 8.017Zm5.303 2.486-2.459-1.42c1.52-2.34 4.53-3.268 6.9-2.112a5.075 5.075 0 0 1 2.216 2.108l-2.471 1.427a2.311 2.311 0 0 0-2.03-1.195c-.825 0-1.645.43-2.156 1.192Zm4.338.522 2.443-1.408c.22 1.51-.043 2.945-.765 4.162-.735 1.238-1.998 2.224-3.658 2.856v-2.631c1.25-.691 1.968-1.771 1.98-2.979ZM8.25 13.676A6.576 6.576 0 0 1 7.34 9.6l2.446 1.412c-.016 1.271.73 2.437 1.917 2.997v2.624a6.977 6.977 0 0 1-3.453-2.956Zm3.853-.148-.137.073-.157-.075c-1.023-.504-1.524-1.606-1.557-2.417a1.99 1.99 0 0 1 .004-.23 2.153 2.153 0 0 1 1.163-.957c.508-.178 1.034-.153 1.444.071.6.327.84.797.86.86.008.156.004.253.004.256-.038.981-.63 1.863-1.624 2.419Z"/></symbol>
-
-    <symbol id="i-globe" viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm6.9 6h-2.9a15.7 15.7 0 0 0-1.4-3.6A8 8 0 0 1 18.9 8zM12 4c.8 1.2 1.5 2.5 1.9 4h-3.8c.4-1.5 1.1-2.8 1.9-4zM4.3 14a8 8 0 0 1 0-4h3.4a16 16 0 0 0 0 4zm.8 2h2.9c.3 1.3.8 2.5 1.4 3.6A8 8 0 0 1 5.1 16zM8 8H5.1a8 8 0 0 1 4.3-3.6C8.8 5.5 8.3 6.7 8 8zm4 12c-.8-1.2-1.5-2.5-1.9-4h3.8c-.4 1.5-1.1 2.8-1.9 4zm2.3-6H9.7a14.7 14.7 0 0 1 0-4h4.6a14.7 14.7 0 0 1 0 4zm.3 5.6c.6-1.1 1.1-2.3 1.4-3.6h2.9a8 8 0 0 1-4.3 3.6zm1.7-5.6a16 16 0 0 0 0-4h3.4a8 8 0 0 1 0 4z"/></symbol>
-    <symbol id="i-lock" viewBox="0 0 24 24"><path d="M18 8h-1V6A5 5 0 0 0 7 6v2H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V10a2 2 0 0 0-2-2zM9 6a3 3 0 0 1 6 0v2H9zm3 11a2 2 0 1 1 0-4 2 2 0 0 1 0 4z"/></symbol>
-    <symbol id="i-mail" viewBox="0 0 24 24"><path d="M20 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm0 4-8 5-8-5V6l8 5 8-5z"/></symbol>
-    <symbol id="i-key" viewBox="0 0 24 24"><path d="M12.65 10A6 6 0 1 0 12.65 14H17v4h4v-4h2v-4zM7 14a2 2 0 1 1 0-4 2 2 0 0 1 0 4z"/></symbol>
-    <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M3 17v2h6v-2zM3 5v2h10V5zm10 16v-2h8v-2h-8v-2h-2v6zM7 9v2H3v2h4v2h2V9zm14 4v-2H11v2zm-6-4h2V7h4V5h-4V3h-2z"/></symbol>
-    <symbol id="i-shieldid" viewBox="0 0 24 24"><path d="M12 1 3 5v6c0 5.5 3.8 10.7 9 12 5.2-1.3 9-6.5 9-12V5zm0 5a3 3 0 1 1 0 6 3 3 0 0 1 0-6zm0 14.9c-2.1-.7-3.9-2.2-5-4.2 1.3-1.1 3.1-1.7 5-1.7s3.7.6 5 1.7c-1.1 2-2.9 3.5-5 4.2z"/></symbol>
-    <symbol id="i-network" viewBox="0 0 24 24"><path d="M10 2h4v4h-1v3h6v4h1v4h-4v-4h1v-2H7v2h1v4H4v-4h1v-4h6V6h-1zm0 18h4v2h-4zm1-7h2v6h-2z"/></symbol>
-    <symbol id="i-chip" viewBox="0 0 24 24"><path d="M9 2v2H7a3 3 0 0 0-3 3v2H2v2h2v2H2v2h2v2a3 3 0 0 0 3 3h2v2h2v-2h2v2h2v-2h2a3 3 0 0 0 3-3v-2h2v-2h-2v-2h2V9h-2V7a3 3 0 0 0-3-3h-2V2h-2v2h-2V2zm-1 6h8v8H8z"/></symbol>
-    <symbol id="i-split" viewBox="0 0 24 24"><path d="M14 4l2.3 2.3-2.9 2.9 1.4 1.4 2.9-2.9L20 10V4zm-4 0H4v6l2.3-2.3L11 12.4V20h2v-8.4L7.7 6.3z"/></symbol>
-    <symbol id="i-dollar" viewBox="0 0 24 24"><path d="M11.8 10.9c-2.3-.6-3-1.2-3-2.1 0-1.1 1-1.9 2.7-1.9 1.8 0 2.4.8 2.5 2.1h2.2c-.1-1.7-1.1-3.3-3.2-3.8V3h-3v2.2c-1.9.4-3.5 1.7-3.5 3.6 0 2.3 1.9 3.5 4.7 4.1 2.5.6 3 1.5 3 2.4 0 .7-.5 1.8-2.7 1.8-2.1 0-2.9-.9-3-2.1H5.3c.1 2.2 1.8 3.5 3.7 3.9V21h3v-2.2c1.9-.4 3.5-1.5 3.5-3.6 0-2.9-2.5-3.9-4.7-4.3z"/></symbol>
-    <symbol id="i-drop" viewBox="0 0 24 24"><path d="M12 2s-7 7.6-7 12.5a7 7 0 0 0 14 0C19 9.6 12 2 12 2zm-3.5 12.5h2a1.5 1.5 0 0 0 1.5 1.5v2a3.5 3.5 0 0 1-3.5-3.5z"/></symbol>
-    <symbol id="i-nat" viewBox="0 0 24 24"><path d="M4 11h11.2l-3.6-3.6L13 6l6 6-6 6-1.4-1.4 3.6-3.6H4zm16-6h2v14h-2z"/></symbol>
-
-    <symbol id="i-kyverno" viewBox="0 0 24 24"><path d="M12 1.5 3.5 4.8v6.4c0 5.3 3.6 9.9 8.5 11.3 4.9-1.4 8.5-6 8.5-11.3V4.8zm-1.3 14.8-4-4 1.6-1.6 2.4 2.4 5.3-5.3 1.6 1.6z"/></symbol>
-    <symbol id="i-cosign" viewBox="0 0 24 24"><path d="M7.5 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7zm6.3-5.5A6.5 6.5 0 1 0 13.8 14H17v3h3v-3h2.5v-4z"/></symbol>
-    <symbol id="i-loki" viewBox="0 0 24 24"><path d="M3 4h18v2.4H3zm0 4.6h12v2.4H3zm0 4.6h18v2.4H3zm0 4.6h9v2.4H3z"/></symbol>
-    <symbol id="i-bell" viewBox="0 0 24 24"><path d="M12 22.5a2.6 2.6 0 0 0 2.6-2.6H9.4a2.6 2.6 0 0 0 2.6 2.6zm7.4-6.3V11a7.4 7.4 0 0 0-5.8-7.2V3a1.6 1.6 0 0 0-3.2 0v.8A7.4 7.4 0 0 0 4.6 11v5.2L2.5 18.3v1.1h19v-1.1z"/></symbol>
-    <symbol id="i-user" viewBox="0 0 24 24"><path d="M12 12a5 5 0 1 0 0-10 5 5 0 0 0 0 10zm0 2.2c-5.2 0-9.5 2.6-9.5 6.1V22h19v-1.7c0-3.5-4.3-6.1-9.5-6.1z"/></symbol>
-    <symbol id="i-box" viewBox="0 0 24 24"><path d="M12 1 2 6v12l10 5 10-5V6zm0 2.3 7.4 3.7L12 10.7 4.6 7zM4 8.7l7 3.5v8.4l-7-3.5zm9 11.9v-8.4l7-3.5v8.4z"/></symbol>
-    <symbol id="i-laptop" viewBox="0 0 24 24"><path d="M4 4h16a1 1 0 0 1 1 1v10H3V5a1 1 0 0 1 1-1zm1 2v7h14V6zM1 17h22v1.5A1.5 1.5 0 0 1 21.5 20h-19A1.5 1.5 0 0 1 1 18.5z"/></symbol>
-    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M21 14.5A9 9 0 0 1 9.5 3a9 9 0 1 0 11.5 11.5z"/></symbol>
-    <symbol id="i-clock" viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm1 10.4 4 2.3-1 1.7-5-2.9V6h2z"/></symbol>
-  </defs>
-</svg>
-
-<div class="topbar"><div class="wrap">
-  <span class="prompt"><span class="u">nyein@myeks</span>:<span class="h">~/platform</span>$ <span class="c" id="promptCmd">./watch --scenario app-release</span><span class="caret"></span></span>
-  <span class="right"><span class="label demo">MOCKUP · sample data</span><span>press <kbd>:</kbd> palette · <kbd>1</kbd>–<kbd>5</kbd> scenarios · <kbd>space</kbd> pause</span></span>
-</div></div>
-
-<div class="wrap">
-  <section class="intro">
-    <h2>Hi, you're looking at a website that runs on the platform it describes.</h2>
-    <p>Every change I push goes through tests, scans, signed images, GitOps and a canary release before it reaches you. Below you can watch that happen, or take the controls yourself.</p>
-  </section>
-  <section class="hero" id="hero">
-    <div class="hcard status">
-      <div class="k">where are we</div>
-      <div class="v"><span class="dot"></span><span id="hState">cluster awake</span></div>
-      <div class="s" id="hSince">up since 09:50 UTC · sleeps at 22:00 UTC</div>
-      <div class="hrow"><span class="label demo">SAMPLE</span>
-        <span class="seg"><button class="on" data-h="awake">awake</button><button data-h="asleep">asleep</button></span></div>
-    </div>
-    <div class="hcard">
-      <div class="k"><svg viewBox="0 0 24 24" fill="#61DAFB"><use href="#i-react"/></svg>frontend · prod</div>
-      <div class="v"><a href="https://github.com/Ntnick-22/eks-platform-app/commit/f5833cf" target="_blank" rel="noopener" id="hFe">f5833cf</a></div>
-      <div class="s">blue-green · ping-pong<br><span id="hFeS">2/2 pods · live: ping</span></div>
-    </div>
-    <div class="hcard">
-      <div class="k"><svg viewBox="0 0 24 24" fill="#e8eef8"><use href="#i-flask"/></svg>backend · prod</div>
-      <div class="v"><a href="https://github.com/Ntnick-22/eks-platform-app/commit/12a191c" target="_blank" rel="noopener" id="hBe">12a191c</a></div>
-      <div class="s">canary + 5-min bake<br><span id="hBeS">2/2 pods · last bake 50/50 ✓</span></div>
-    </div>
-    <div class="hcard">
-      <div class="k"><svg viewBox="0 0 24 24" fill="#6b8cff"><use href="#i-amazonrds"/></svg>database</div>
-      <div class="v" id="hDb" style="font-size:18px">connected</div>
-      <div class="s">PostgreSQL 17 · RDS<br><span id="hDbS">restored from 20261208-2212</span></div>
-    </div>
-    <div class="hcard">
-      <div class="k"><svg viewBox="0 0 24 24" fill="#E6522C"><use href="#i-prometheus"/></svg>metrics · last 15 min</div>
-      <div class="mgrid">
-        <div><b id="mRps">12.4</b><span>req / s</span></div><div><b id="mP95">11 ms</b><span>p95</span></div>
-        <div><b id="m5xx">0.00%</b><span>5xx</span></div><div><b id="mPods">14/14</b><span>apps healthy</span></div>
-      </div>
-      <svg class="hspark" viewBox="0 0 300 26" preserveAspectRatio="none"><polyline id="hSpark" points=""/></svg>
-    </div>
-  </section>
-
-  <header>
-    <div>
-      <div class="eyebrow">// three repos · one platform · every change through Git</div>
-      <h1>How a change reaches <span>production</span></h1>
-      <p class="lead">Pick a scenario, or click any box to see what it does.</p>
-    </div>
-    <div class="controls">
-      <span class="pill" id="clock">idle</span>
-      <button class="btn" id="bPlay">❚❚ Pause</button>
-      <button class="btn" data-speed="0.5">0.5×</button>
-      <button class="btn on" data-speed="1">1×</button>
-      <button class="btn" data-speed="2">2×</button>
-      <button class="btn" id="bRestart">↺ Restart</button>
-    </div>
-  </header>
-
-  <div class="tabs" id="tabs"></div>
-  <div class="clickhint">tip: <b>click any box</b> for details · <b>how it works</b> on a rollout shows the release strategy</div>
-  <div class="stage">
-    <svg class="flow" viewBox="0 0 1400 950" id="flow">
-      <!-- ================= GitHub lane ================= -->
-      <rect x="20" y="20" width="1360" height="255" rx="18" fill="rgba(32,136,255,.035)" stroke="#22406e" stroke-dasharray="6 6" stroke-width="1.5"/>
-      <use href="#i-github" x="38" y="31" width="16" height="16" fill="#e8eef8"/>
-      <text class="t3" x="62" y="44">GITHUB · 3 REPOS · CI WITH OIDC (NO STORED AWS KEYS)</text>
-
-      <path id="p1a" class="wire" d="M190 132 C 215 132, 215 92, 240 92"/>
-      <path id="p1b" class="wire" d="M190 168 C 215 168, 215 212, 240 212"/>
-      <path id="p2a" class="wire" d="M420 92 H 470"/>
-      <path id="p2b" class="wire" d="M420 212 H 470"/>
-      <path id="p3" class="wire" d="M910 117 H 960"/>
-      <path id="p4" class="wire" d="M820 45 C 920 6, 1140 6, 1250 58"/>
-      <path id="pI" class="wire" d="M690 258 C 690 300, 820 300, 820 340"/>
-
-      <g class="node" id="n-dev"><rect class="box" x="40" y="102" width="150" height="95" rx="12"/>
-        <use href="#i-laptop" x="58" y="118" width="24" height="24" fill="#e8eef8"/><use href="#i-git" x="90" y="118" width="24" height="24" fill="#F05032"/>
-        <text class="t1" x="58" y="165">You</text><text class="t2" x="58" y="183">git push</text></g>
-      <g class="node" id="n-app"><rect class="box" x="240" y="50" width="180" height="84" rx="12"/>
-        <use href="#i-github" x="258" y="64" width="22" height="22" fill="#e8eef8"/><text class="t1" x="288" y="81">app repo</text>
-        <text class="t2" x="258" y="106">frontend · backend</text><text class="t2" x="258" y="123">→ images</text></g>
-      <g class="node" id="n-infra"><rect class="box" x="240" y="170" width="180" height="84" rx="12"/>
-        <use href="#i-github" x="258" y="184" width="22" height="22" fill="#e8eef8"/><use href="#i-terraform" x="286" y="184" width="22" height="22" fill="#9b6fe0"/>
-        <text class="t1" x="316" y="201">infra repo</text><text class="t2" x="258" y="226">Terraform · 5 layers</text><text class="t2" x="258" y="243">→ AWS itself</text></g>
-      <g class="node" id="n-ci"><rect class="box" x="470" y="45" width="440" height="213" rx="12"/>
-        <use href="#i-githubactions" x="488" y="59" width="24" height="24" fill="#2088FF"/>
-        <text class="t1" x="520" y="77">GitHub Actions</text><text class="t2" x="700" y="77" id="ciMode">app CI · SHA-pinned</text>
-        <g id="chips"></g>
-        <text class="t2" x="488" y="242" id="ciFoot">workflows: backend.yml · frontend.yml</text></g>
-      <g class="node" id="n-ecr"><rect class="box" x="960" y="70" width="170" height="95" rx="12"/>
-        <use href="#i-amazonwebservices" x="978" y="87" width="28" height="24" fill="#FF9900"/>
-        <text class="t1" x="1014" y="104">ECR</text><text class="t2" x="978" y="133">image registry</text><text class="t2" x="978" y="151" id="ecrTag">:12a191c</text></g>
-      <g class="node" id="n-gitops"><rect class="box" x="1170" y="58" width="200" height="122" rx="12"/>
-        <use href="#i-github" x="1188" y="73" width="22" height="22" fill="#e8eef8"/><use href="#i-helm" x="1216" y="73" width="22" height="22" fill="#9fb3ff"/>
-        <text class="t1" x="1246" y="90">gitops repo</text><text class="t2" x="1188" y="113">charts · desired state</text>
-        <text class="t2" x="1188" y="141" id="gDev">dev:  tag 12a191c</text><text class="t2" x="1188" y="162" id="gProd">prod: tag 12a191c</text></g>
-
-      <!-- ================= AWS / cluster (shifted down 50) ================= -->
-      <g transform="translate(0 50)" id="lower">
-        <rect class="zone" id="zone" x="290" y="280" width="1090" height="510" rx="18"/>
-        <use href="#i-amazoneks" x="308" y="294" width="18" height="18" fill="#FF9900"/>
-        <use href="#i-kubernetes" x="332" y="294" width="18" height="18" fill="#326CE5"/>
-        <text class="t3" x="358" y="308">AMAZON EKS · myeks · eu-west-1 · SPOT GRAVITON</text>
-        <g id="layers"></g>
-        <g class="moon" id="moon"><use href="#i-moon" x="760" y="470" width="60" height="60" fill="#8da2c3"/>
-          <text class="t1" x="835" y="495" style="font-size:22px">cluster asleep</text><text class="t2" x="835" y="520">destroyed nightly · $0 compute until the next bring-up</text></g>
-
-        <path id="p5" class="wire" d="M1270 130 V 325"/>
-        <path id="p6" class="wire" d="M1170 362 C 1000 300, 780 305, 670 345"/>
-        <path id="p7" class="wire" d="M1270 405 C 1270 455, 1262 478, 1240 485"/>
-        <path id="p8" class="wire" d="M805 430 C 815 290, 1130 285, 1210 130"/>
-        <path id="db" class="wire live" d="M1240 650 C 1305 670, 1310 760, 1280 805" style="stroke:#6b8cff"/>
-
-        <g id="userTraffic">
-          <path id="t1" class="wire live" d="M140 530 V 610"/>
-          <path id="t2" class="wire live" d="M240 662 H 265 V 830 H 1090 V 705"/>
-          <path id="t3" class="wire live" d="M240 636 C 285 636, 290 525, 330 525"/>
-          <circle r="4" fill="#2bb3ff"><animateMotion dur="1.6s" repeatCount="indefinite"><mpath href="#t1"/></animateMotion></circle>
-          <circle r="4" fill="#2bb3ff"><animateMotion dur="3.2s" repeatCount="indefinite"><mpath href="#t2"/></animateMotion></circle>
-          <circle r="4" fill="#2bb3ff"><animateMotion dur="3.2s" begin="1.6s" repeatCount="indefinite"><mpath href="#t2"/></animateMotion></circle>
-          <circle r="3.5" fill="#2bb3ff" opacity=".7"><animateMotion dur="2.2s" begin=".5s" repeatCount="indefinite"><mpath href="#t3"/></animateMotion></circle>
-          <circle r="3.5" fill="#6b8cff"><animateMotion dur="1.7s" repeatCount="indefinite"><mpath href="#db"/></animateMotion></circle>
-        </g>
-
-        <g id="clusterContent">
-          <path class="wire scrape" d="M490 625 C 490 600, 560 595, 600 580"/>
-          <path class="wire scrape" d="M490 625 C 520 560, 820 700, 940 660"/>
-          <g class="node" id="n-argo"><rect class="box" x="1170" y="325" width="200" height="80" rx="12"/>
-            <use href="#i-argo" x="1188" y="340" width="28" height="28" fill="#EF7B4D"/>
-            <text class="t1" x="1226" y="355">Argo CD</text><text class="t2" x="1226" y="372">pulls Git</text><text class="t2" x="1188" y="394" id="argoState">14 apps · synced</text></g>
-
-          <g id="ns-dev"><rect class="ns" id="nsDevBox" x="330" y="335" width="340" height="250" rx="14"/>
-            <text class="t3" x="350" y="360">NAMESPACE · DEV</text>
-            <g class="clk" data-ex="frontend"><rect class="hit" x="340" y="368" width="320" height="64" rx="10"/>
-              <use href="#i-react" x="350" y="374" width="17" height="17" fill="#61DAFB"/><text class="t2" x="374" y="388">frontend</text><text class="more" x="560" y="388">how it works ›</text>
-              <rect class="pod" id="d-f1" x="350" y="396" width="64" height="30" rx="7" fill="#2bb3ff"/>
-              <rect class="pod" id="d-f2" x="422" y="396" width="64" height="30" rx="7" fill="#2fd37a" opacity="0"/></g>
-            <g class="clk" data-ex="backend"><rect class="hit" x="340" y="442" width="320" height="64" rx="10"/>
-              <use href="#i-flask" x="350" y="448" width="17" height="17" fill="#e8eef8"/><text class="t2" x="374" y="462">backend</text><text class="more" x="560" y="462">how it works ›</text>
-              <rect class="pod" id="d-b1" x="350" y="470" width="64" height="30" rx="7" fill="#2bb3ff"/>
-              <rect class="pod" id="d-b2" x="422" y="470" width="64" height="30" rx="7" fill="#2fd37a" opacity="0"/></g>
-            <use href="#i-postgresql" x="350" y="530" width="20" height="20" fill="#6b8cff"/><text class="t2" x="378" y="545">postgres-dev (in-cluster)</text>
-            <g class="badge" id="kyDev"><rect x="498" y="396" width="160" height="30" rx="8" fill="#0f2a22" stroke="#2fd37a"/>
-              <use href="#i-kyverno" x="507" y="402" width="18" height="18" fill="#2fd37a"/><text class="t2" x="532" y="416" style="fill:#2fd37a">signature ✓</text></g>
-            <g class="badge" id="kyDeny"><rect x="440" y="396" width="218" height="30" rx="8" fill="#2a1620" stroke="#ff5a5f"/>
-              <use href="#i-kyverno" x="449" y="402" width="18" height="18" fill="#ff5a5f"/><text class="t2" x="474" y="416" style="fill:#ff5a5f">✕ denied: not signed</text></g>
-            <g class="badge" id="chkDev"><rect x="498" y="470" width="160" height="30" rx="8" fill="#231f2a" stroke="#ffb020"/>
-              <use href="#i-prometheus" x="507" y="476" width="18" height="18" fill="#E6522C"/><text class="t2" x="532" y="490" style="fill:#ffb020" id="chkDevT">analysis…</text></g>
-          </g>
-
-          <g class="node" id="n-gate"><rect class="box" x="720" y="430" width="175" height="150" rx="12"/>
-            <use href="#i-user" x="738" y="446" width="24" height="24" fill="#e8eef8"/>
-            <text class="t1" x="770" y="464">Human gate</text><text class="t2" x="738" y="492">you check dev,</text><text class="t2" x="738" y="509">then promote</text>
-            <rect x="738" y="526" width="140" height="36" rx="9" fill="#15243f" stroke="#2bb3ff"/>
-            <text x="760" y="549" style="fill:#2bb3ff;font:700 13px var(--sans)" id="promoteTxt">▶ promote.yml</text>
-            <circle class="ripple" id="ripple" cx="808" cy="544" r="6"/></g>
-
-          <g id="ns-prod"><rect class="ns" id="nsProdBox" x="940" y="440" width="300" height="265" rx="14"/>
-            <text class="t3" x="958" y="465">NAMESPACE · PROD</text>
-            <g class="clk" data-ex="frontend"><rect class="hit" x="948" y="474" width="284" height="66" rx="10"/>
-              <use href="#i-react" x="958" y="480" width="17" height="17" fill="#61DAFB"/><text class="t2" x="982" y="494">frontend · 2 pods</text><text class="more" x="1130" y="494">how ›</text>
-              <rect class="pod" id="p-f1" x="958" y="503" width="60" height="30" rx="7" fill="#2bb3ff"/>
-              <rect class="pod" id="p-f2" x="1026" y="503" width="60" height="30" rx="7" fill="#2bb3ff"/></g>
-            <g class="clk" data-ex="backend"><rect class="hit" x="948" y="548" width="284" height="66" rx="10"/>
-              <use href="#i-flask" x="958" y="554" width="17" height="17" fill="#e8eef8"/><text class="t2" x="982" y="568">backend · HPA 2–4</text><text class="more" x="1130" y="568">how ›</text>
-              <rect class="pod" id="p-b1" x="958" y="577" width="60" height="30" rx="7" fill="#2bb3ff"/>
-              <rect class="pod" id="p-b2" x="1026" y="577" width="60" height="30" rx="7" fill="#2bb3ff"/>
-              <rect class="pod" id="p-b3" x="1094" y="577" width="60" height="30" rx="7" fill="#2bb3ff"/>
-              <rect class="pod" id="p-b4" x="1162" y="577" width="60" height="30" rx="7" fill="#2bb3ff"/></g>
-            <text class="t3" x="958" y="636">ALB WEIGHT · BACKEND</text>
-            <rect x="958" y="645" width="264" height="16" rx="5" fill="#2bb3ff"/>
-            <rect id="wC" x="958" y="645" width="0" height="16" rx="5" fill="#2fd37a" style="transition: width 1.2s"/>
-            <text class="t2" x="958" y="688" id="wTxt">stable 100% · canary 0%</text>
-            <g class="badge" id="kyProd"><rect x="1098" y="503" width="124" height="30" rx="8" fill="#0f2a22" stroke="#2fd37a"/>
-              <use href="#i-kyverno" x="1106" y="509" width="18" height="18" fill="#2fd37a"/><text class="t2" x="1130" y="523" style="fill:#2fd37a">signed ✓</text></g>
-          </g>
-
-          <g class="node" id="n-ky"><rect class="box" x="330" y="625" width="100" height="76" rx="10"/><use href="#i-kyverno" x="344" y="638" width="24" height="24" fill="#2bb3ff"/><text class="t2" x="344" y="684">Kyverno</text></g>
-          <g class="node" id="n-prom"><rect class="box" x="440" y="625" width="100" height="76" rx="10"/><use href="#i-prometheus" x="454" y="638" width="24" height="24" fill="#E6522C"/><text class="t2" x="454" y="684">Prometheus</text></g>
-          <g class="node" id="n-graf"><rect class="box" x="550" y="625" width="100" height="76" rx="10"/><use href="#i-grafana" x="564" y="638" width="24" height="24" fill="#F46800"/><text class="t2" x="564" y="684">Grafana</text></g>
-          <g class="node" id="n-loki"><rect class="box" x="660" y="625" width="100" height="76" rx="10"/><use href="#i-loki" x="674" y="638" width="24" height="24" fill="#f2d45c"/><text class="t2" x="674" y="684">Loki</text></g>
-          <g class="node" id="n-am"><rect class="box" x="770" y="625" width="125" height="76" rx="10"/><use href="#i-bell" x="784" y="638" width="24" height="24" fill="#e8eef8"/><text class="t2" x="784" y="684" id="amTxt">0 alerts</text></g>
-        </g>
-        <g id="cursor" opacity="0" transform="translate(900 760)"><path d="M0 0 L0 20 L5 15 L9 24 L12 23 L8 14 L15 14 Z" fill="#fff" stroke="#08101f" stroke-width="1.2"/></g>
-
-        <g class="node" id="n-users"><rect class="box" x="40" y="450" width="200" height="80" rx="12"/>
-          <use href="#i-user" x="58" y="465" width="24" height="24" fill="#2bb3ff"/><text class="t1" x="92" y="483">Visitors</text><use href="#i-globe" x="204" y="463" width="22" height="22" fill="#8C4FFF"/><text class="t2" x="58" y="512">Route 53 · eks.nt-nick.link</text></g>
-        <g class="node" id="albNode"><rect class="box" x="40" y="610" width="200" height="80" rx="12"/>
-          <use href="#i-amazonwebservices" x="58" y="625" width="28" height="24" fill="#FF9900"/><text class="t1" x="96" y="643">ALB</text><use href="#i-lock" x="204" y="625" width="20" height="20" fill="#DD344C"/><text class="t2" x="58" y="672">TLS 1.3 · weights</text></g>
-        <g class="node" id="n-s3"><rect class="box" x="40" y="770" width="200" height="80" rx="12"/>
-          <use href="#i-amazons3" x="58" y="784" width="24" height="24" fill="#6fbf3f"/><use href="#i-terraform" x="88" y="784" width="24" height="24" fill="#9b6fe0"/>
-          <use href="#i-loki" x="118" y="784" width="24" height="24" fill="#f2d45c"/><text class="t1" x="152" y="802">S3</text><text class="t2" x="58" y="832">tfstate · logs (persist)</text></g>
-        <g class="node" id="n-rds"><rect class="box" x="1170" y="805" width="200" height="80" rx="12"/>
-          <use href="#i-amazonrds" x="1188" y="819" width="24" height="24" fill="#6b8cff"/><text class="t1" x="1220" y="837">RDS</text><text class="t2" x="1188" y="864" id="rdsTxt">PostgreSQL 17</text></g>
-        <g id="tokensLower"></g>
-      </g>
-      <g id="tokens"></g>
-    </svg>
-  </div>
-
-  <div class="sbx" id="sbx"><span><b>Sandbox mode</b> · your commands drive the map. Nothing is real: seed data, no cluster access.</span><button class="btn" id="sbxExit">exit → watch the demo</button></div>
-  <div class="below">
-    <div class="card">
-      <div class="cap-n"><span id="capN">STEP 00</span><span class="label demo" id="capLabel">DEMO</span></div>
-      <div class="cap-t" id="capT">…</div>
-      <div class="cap-d" id="capD"></div>
-      <div class="cap-tools" id="capTools"></div>
-      <div class="timeline" id="tl"></div>
-      <div class="eyebrow" style="margin-top:18px">sandbox missions</div>
-      <div class="missions" id="missions"></div>
-    </div>
-    <div class="term">
-      <div class="bar"><i></i><i></i><i></i>
-        <span class="ttab play" data-t="play">▶ play</span><span class="ttab on" data-t="cmd">commands</span><span class="ttab" data-t="ev">events</span>
-        <span class="r" id="termHint">click ▶ play to take over the platform</span></div>
-      <div id="play" style="display:none"><div id="playOut"></div>
-        <div class="inl"><span class="ps1" id="ps1"></span><input id="plIn" autocomplete="off" spellcheck="false" aria-label="sandbox terminal"></div></div>
-      <pre id="termCmd"></pre>
-      <pre id="termEv" style="display:none"></pre>
-      <div class="chips2" id="chips2" style="display:none"></div>
-    </div>
-  </div>
-
-
-  <section class="card" style="margin-top:14px">
-    <div class="eyebrow">leave a message</div>
-    <p class="lead">Say hi. Public notes show up on the wall once I have had a look.</p>
-    <div class="msgs">
-      <form id="msgForm" autocomplete="off" novalidate>
-        <div class="choice" id="choice">
-          <label class="on"><input type="radio" name="vis" value="public" checked><b>On the wall</b>shown here after I approve it</label>
-          <label><input type="radio" name="vis" value="private"><b>Direct to me</b>private, never shown on the site</label>
-        </div>
-        <label class="field"><span>nickname</span><input id="fName" maxlength="32" placeholder="Ada"></label>
-        <label class="field"><span>you are</span><select id="fRole"><option>Recruiter</option><option>Engineer</option><option>Student</option><option>Just curious</option></select></label>
-        <label class="field"><span>message <em class="count" id="fCount">0 / 200</em></span><textarea id="fMsg" maxlength="200" placeholder="What did you think of the platform?"></textarea></label>
-        <label class="field" id="fReplyWrap" style="display:none"><span>reply-to email (optional, only sent to me)</span><input id="fReply" type="email" maxlength="120" placeholder="you@example.com"></label>
-        <input class="hp" id="fHp" tabindex="-1" aria-hidden="true" aria-label="Leave this field empty" autocomplete="off" placeholder="leave empty">
-        <button class="btn on" type="submit" id="fSend">Post to the wall</button>
-        <div class="fine" id="fFine">Public messages wait for approval. No flags, no tracking. Spam protection: rate limit + hidden honeypot field.</div>
-      </form>
-      <div>
-        <div class="hist-head" style="margin-bottom:10px"><span class="t2" style="font:12px var(--mono);color:var(--dim)">THE WALL</span><span class="label demo">SAMPLE MESSAGES</span></div>
-        <div class="wall" id="wall">
-          <div class="note">The ping-pong 503 story is exactly what I ask about in interviews.<div class="who"><b>Ada · Engineer</b><span>2 h ago</span></div></div>
-          <div class="note">Played the sandbox, promoted my own commit to prod. Fun!<div class="who"><b>Ken · Student</b><span>5 h ago</span></div></div>
-          <div class="note">Nice to see the failures documented, not hidden.<div class="who"><b>Sam · Recruiter</b><span>yesterday</span></div></div>
-          <div class="note">Destroying it every night to save money: respect.<div class="who"><b>Mo · Just curious</b><span>2 days ago</span></div></div>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <div class="card hist">
-    <div class="hist-head"><div><div class="eyebrow">latest on main</div><p class="lead">What each repo looks like right now. Main is not always what runs in prod: that is what the promote step is for.</p></div><span class="label demo">SNAPSHOT 2026-12-09 · live later</span></div>
-    <div class="latest">
-      <a href="https://github.com/Ntnick-22/eks-platform-app/commit/12a191c" target="_blank" rel="noopener"><b>app</b><code>12a191c</code><span>#20 feat/health-pod-name</span><i>2026-12-09</i><em>✓ CI</em></a>
-      <a href="https://github.com/Ntnick-22/eks-platform-infra/commit/833925e" target="_blank" rel="noopener"><b>infra</b><code>833925e</code><span>#32 feat/kyverno-ecr-read</span><i>2026-12-08</i><em>✓ CI</em></a>
-      <a href="https://github.com/Ntnick-22/eks-platform-gitops/commit/b859b59" target="_blank" rel="noopener"><b>gitops</b><code>b859b59</code><span>#40 fix-grafana-memory</span><i>2026-12-09</i><em>✓ CI</em></a>
-    </div>
-    <div class="hist-head" style="margin-top:26px"><div><div class="eyebrow">release history</div><p class="lead">Real releases to production, the smooth ones and the bumpy ones.</p></div><span class="label live">REAL · links to the commits on GitHub</span></div>
-    <table>
-      <thead><tr><th>date</th><th>app</th><th>commit</th><th>change</th><th>how it went out</th><th>result</th></tr></thead>
-      <tbody>
-        <tr><td>2026-12-09</td><td><b>backend</b></td><td><a class="sha" href="https://github.com/Ntnick-22/eks-platform-app/commit/12a191c" target="_blank" rel="noopener">12a191c</a></td><td>/api/health reports the pod</td><td>canary · ping-pong · 5-min automatic bake</td><td class="res-ok">✓ bake 50/50 · 0 × 5xx</td></tr>
-        <tr><td>2026-12-09</td><td><b>frontend</b></td><td><a class="sha" href="https://github.com/Ntnick-22/eks-platform-app/commit/f5833cf" target="_blank" rel="noopener">f5833cf</a></td><td>prod moved to blue-green</td><td>one-time Deployment → Rollout switch</td><td class="res-warn">⚠ 5 × 503 in ~4 s (lesson: workloadRef)</td></tr>
-        <tr><td>2026-12-08</td><td><b>backend</b></td><td><a class="sha" href="https://github.com/Ntnick-22/eks-platform-app/commit/3535370" target="_blank" rel="noopener">3535370</a></td><td>docs + release</td><td>first automatic canary bake</td><td class="res-ok">✓ bake 50/50</td></tr>
-        <tr><td>2026-12-08</td><td><b>frontend</b></td><td><a class="sha" href="https://github.com/Ntnick-22/eks-platform-app/commit/69c98d9" target="_blank" rel="noopener">69c98d9</a></td><td>CI hardening</td><td>rolling update (before blue-green)</td><td class="res-ok">✓</td></tr>
-      </tbody>
-    </table>
-  </div>
-
-  <div id="stack"></div>
-</div>
-<div class="toast" id="toast"><b id="toastT"></b><p id="toastD"></p></div>
-
-<div class="pal-shade" id="palShade"></div>
-<div class="pal" id="pal"><input id="palIn" aria-label="Command palette" placeholder=":scenario   (type to filter, ↑↓, enter)" autocomplete="off"><ul id="palList"></ul></div>
-
-<div class="shade" id="shade"></div>
-<aside class="drawer" id="drawer">
-  <button class="btn close" id="exClose">✕ Close</button>
-  <div class="eyebrow" id="exEyebrow"></div>
-  <h2 id="exTitle">Details</h2>
-  <div class="why" id="exWhy"></div>
-  <div id="exScene"></div>
-  <div class="ex-cap"><b id="exCapT"></b><span id="exCapD"></span></div>
-  <div class="ex-row" id="exRow"></div>
-  <ol class="ex-steps" id="exSteps"></ol>
-</aside>
-<script>
 const $ = (id) => document.getElementById(id);
 const NS = 'http://www.w3.org/2000/svg';
 const BLUE = '#2bb3ff', GREEN = '#2fd37a', AMBER = '#ffb020', RED = '#ff5a5f';
@@ -667,10 +17,17 @@ let REL = { sha: '9f3e2aa', msg: 'feat: new header' };
 const short = (m, n = 24) => (m.length > n ? m.slice(0, n - 1) + '…' : m);
 
 /* ---------- timing: pause / speed / restart aware ---------- */
+// Thrown when a running animation is cancelled (new scenario, restart): callers stop quietly.
+class Restart extends Error {
+  constructor() { super('animation restarted'); this.name = 'Restart'; }
+}
+// Start an async job without waiting for it; a failure is logged, never silently lost.
+const bg = (promise) => promise.catch((e) => console.error(e));
+
 async function sleep(ms) {
   const my = gen; let left = ms * BASE;
-  while (left > 0) { if (my !== gen) throw 'restart'; await new Promise((r) => setTimeout(r, 40)); if (!paused) left -= 40 * speed; }
-  if (my !== gen) throw 'restart';
+  while (left > 0) { if (my !== gen) throw new Restart(); await new Promise((r) => setTimeout(r, 40)); if (!paused) left -= 40 * speed; }
+  if (my !== gen) throw new Restart();
 }
 function travel(pathId, label, color, ms, reverse = false) {
   ms *= BASE;
@@ -685,7 +42,7 @@ function travel(pathId, label, color, ms, reverse = false) {
   return new Promise((res, rej) => {
     let t = 0, last = performance.now();
     function frame(now) {
-      if (my !== gen) { g.remove(); path.classList.remove(cls); return rej('restart'); }
+      if (my !== gen) { g.remove(); path.classList.remove(cls); return rej(new Restart()); }
       if (!paused) t += (now - last) * speed; last = now;
       const k = Math.min(1, t / ms), e = k < .5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
       const p = path.getPointAtLength((reverse ? 1 - e : e) * len); g.setAttribute('transform', `translate(${p.x} ${p.y})`);
@@ -708,7 +65,7 @@ function weight(w, failed) {
   ['p-b1', 'p-b2', 'p-b3', 'p-b4'].forEach((p, i) => fill(p, i < Math.round(4 * w / 100) ? (failed ? RED : GREEN) : BLUE));
 }
 const CHIPS = {
-  app: [['test', 'lint·unit', [['python', '#4b8bd0'], ['react', '#61DAFB']]], ['scan', 'CVE·SAST', [['trivy', '#7f8cff'], ['sonarqubecloud', '#4E9BCD']]],
+  app: [['test', 'lint·unit', [['python', '#4b8bd0'], ['vitest', '#00FF74']]], ['scan', 'CVE·SAST', [['trivy', '#7f8cff'], ['sonarqubecloud', '#4E9BCD']]],
     ['build', 'image', [['docker', '#2496ED']]], ['sign', 'cosign', [['cosign', '#e8eef8']]], ['SBOM', 'attest', [['box', '#9fb3d1']]]],
   infra: [['fmt', 'validate', [['terraform', '#9b6fe0']]], ['lint', 'tflint·trivy', [['terraform', '#9b6fe0'], ['trivy', '#7f8cff']]],
     ['plan', 'PR comment', [['terraform', '#9b6fe0']]], ['approve', 'env: infra', [['user', '#e8eef8']]], ['apply', 'layers', [['terraform', '#9b6fe0']]]],
@@ -732,7 +89,7 @@ const layer = (i, s) => { $('L' + i).setAttribute('class', 'layer ' + s); };
 /* ---------- caption, command log, events, stack ---------- */
 const TOOLS = {
   git: ['Git', 'F05032'], github: ['GitHub', 'e8eef8'], githubactions: ['Actions', '2088FF'], python: ['pytest', '4b8bd0'],
-  react: ['Vitest', '61DAFB'], trivy: ['Trivy', '7f8cff'], sonarqubecloud: ['SonarQube', '4E9BCD'], docker: ['Docker', '2496ED'],
+  vitest: ['Vitest', '00FF74'], trivy: ['Trivy', '7f8cff'], sonarqubecloud: ['SonarQube', '4E9BCD'], docker: ['Docker', '2496ED'],
   cosign: ['cosign', 'e8eef8'], amazonwebservices: ['AWS', 'FF9900'], helm: ['Helm', '9fb3ff'], argo: ['Argo', 'EF7B4D'],
   kyverno: ['Kyverno', '2bb3ff'], prometheus: ['Prometheus', 'E6522C'], grafana: ['Grafana', 'F46800'], kubernetes: ['Kubernetes', '326CE5'],
   amazoneks: ['EKS', 'FF9900'], user: ['you', 'e8eef8'], amazonrds: ['RDS', '6b8cff'], terraform: ['Terraform', '9b6fe0'], loki: ['Loki', 'f2d45c'],
@@ -803,7 +160,7 @@ S.app = { key: '1', name: 'App release', cmd: 'app-release', sub: 'code → CI �
   ['You push a change', 'A small PR touches the app. Merging to main starts everything else.', ['git', 'github'],
     ['## 01 · push', `$ git commit -m "${REL.msg}" && git push`, '✓ main updated · CI triggered'],
     async () => { hot('n-dev', 'n-app'); ev(`pushed "${REL.msg}" (app repo)`, 'b'); await travel('p1a', `${short(REL.msg)} ${REL.sha}`, BLUE, 1500); mark('n-dev', 'done'); }],
-  ['CI: test and scan', 'GitHub Actions gets short-lived AWS credentials through OIDC. Lint, tests against a real Postgres, Trivy for CVEs, SonarQube for code quality.', ['githubactions', 'python', 'react', 'trivy', 'sonarqubecloud'],
+  ['CI: test and scan', 'GitHub Actions gets short-lived AWS credentials through OIDC. Lint, tests against a real Postgres, Trivy for CVEs, SonarQube for code quality.', ['githubactions', 'python', 'vitest', 'trivy', 'sonarqubecloud'],
     ['## 02 · test + scan', '$ gh run watch', '✓ test   ruff · pytest (24 passed) · vitest', '✓ scan   trivy: 0 HIGH/CRITICAL · sonar gate passed'],
     async () => { hot('n-ci'); await travel('p2a', REL.sha, BLUE, 900); mark('n-app', 'done');
       chip(0, 'run'); await sleep(1400); chip(0, 'ok'); ev('tests passed', 'g'); chip(1, 'run'); await sleep(1400); chip(1, 'ok'); ev('scans clean', 'g'); }],
@@ -970,7 +327,7 @@ async function demoLoop() {
   for (;;) {
     try { ST = { ...DEFAULT }; REL = { sha: '9f3e2aa', msg: 'feat: new header' }; txt('clock', S[current].name.toLowerCase() + ' · running');
       caption(0, 0, S[current].name, S[current].sub, [], 'DEMO'); await play(current); await sleep(1800); }
-    catch (e) { if (e !== 'restart') throw e; return; }
+    catch (e) { if (!(e instanceof Restart)) throw e; return; }
     if (my !== gen) return;
   }
 }
@@ -991,8 +348,9 @@ $('bRestart').onclick = () => (mode === 'sandbox' ? enterSandbox(true) : select(
 const FS = {
   '~': ['app/', 'gitops/', 'infra/', 'README.txt'],
   '~/app': ['README.md', 'frontend/', 'backend/', '.github/'],
-  '~/app/frontend': ['Dockerfile', 'nginx.conf', 'package.json', 'src/'],
-  '~/app/frontend/src': ['App.jsx', 'Header.jsx', 'main.jsx', 'api.js'],
+  '~/app/frontend': ['Dockerfile', 'index.html', 'nginx.conf', 'package.json', 'src/'],
+  '~/app/frontend/src': ['platform/', 'styles.css'],
+  '~/app/frontend/src/platform': ['main.js', 'lib/'],
   '~/app/backend': ['app.py', 'Dockerfile', 'requirements.txt', 'tests/'],
   '~/app/backend/tests': ['test_api.py'],
   '~/app/.github': ['workflows/'], '~/app/.github/workflows': ['backend.yml', 'frontend.yml', 'sonar.yml', 'repo-checks.yml'],
@@ -1016,8 +374,8 @@ const FS = {
 };
 const FILES = {
   '~/README.txt': 'Welcome to the myeks sandbox.\nThree repos, one platform. Everything here is demo data: nothing runs, nothing is stored.\nTry: cd app && git status',
-  '~/app/README.md': '# eks-platform-app\nFrontend (React, static, nginx) + backend (Flask, PostgreSQL).\nCI: lint, tests, Trivy, SonarQube, build, cosign sign, SBOM, then a dev tag commit to gitops.',
-  '~/app/frontend/src/Header.jsx': 'export default function Header() {\n  return <h1>myeks</h1>;\n}',
+  '~/app/README.md': '# eks-platform-app\nFrontend (Vite + plain JavaScript, static, nginx) + backend (Flask, PostgreSQL).\nCI: lint, tests, Trivy, SonarQube, build, cosign sign, SBOM, then a dev tag commit to gitops.',
+  '~/app/frontend/index.html': '<header class="topbar">\n  <h1>myeks</h1>\n</header>',
   '~/app/backend/app.py': '@app.get("/api/health")\ndef health():\n    ...\n    return jsonify({"status": "ok", "database": db_status, "pod": socket.gethostname()})',
   '~/gitops/helm-charts/backend/values-dev.yaml': () => `rollout:\n  enabled: true\n  steps:\n    - setCanaryScale: { replicas: 1 }\n    - analysis: true\n    - setWeight: 100\nreplicaCount: ${ST.devReplicas}`,
   '~/gitops/helm-charts/backend/templates/rollout.yaml': 'strategy:\n  canary:\n    pingPong:\n      pingService: backend-<env>\n      pongService: backend-<env>-canary\n    trafficRouting:\n      alb: { ingress: backend-<env>, rootService: backend-<env> }',
@@ -1027,7 +385,7 @@ const FILES = {
   '~/gitops/ci/kyverno-check.sh': '# helm template → turn workloads (incl. Argo Rollouts) into Pods → kyverno apply\n# negative test: the same workloads tagged :latest must be rejected',
 };
 const CHANGE = {
-  app: { file: 'frontend/src/Header.jsx', diff: () => ['-  return <h1>myeks</h1>;', '+  return <h1>myeks · now with a brand-new header</h1>;'], kind: 'app' },
+  app: { file: 'frontend/index.html', diff: () => ['-  <h1>myeks</h1>', '+  <h1>myeks · now with a brand-new header</h1>'], kind: 'app' },
   gitops: { file: 'helm-charts/backend/values-dev.yaml', diff: () => [`-replicaCount: ${ST.devReplicas}`, `+replicaCount: ${ST.devReplicas % 3 + 1}`], kind: 'gch' },
   infra: { file: 'live/02_eks/terraform.tfvars', diff: () => ['-node_instance_types = ["t4g.large", "m6g.large", "m7g.large"]', '+node_instance_types = ["t4g.large", "m6g.large", "m7g.large", "c7g.large"]'], kind: 'infra' },
 };
@@ -1180,7 +538,7 @@ function git(a) {
 }
 async function runSandbox(kind, from, to, fresh) {
   const my = gen; ST.busy = true;
-  try { await play(kind, from, to, fresh); } catch (e) { if (e !== 'restart') throw e; return false; } finally { if (my === gen) ST.busy = false; }
+  try { await play(kind, from, to, fresh); } catch (e) { if (!(e instanceof Restart)) throw e; return false; } finally { if (my === gen) ST.busy = false; }
   return my === gen;
 }
 async function pipeline(r, G) {
@@ -1237,10 +595,7 @@ function hint() {
 }
 function tree() { const walk = (p, ind) => (FS[p] || []).forEach((e) => { out(ind + e); if (e.endsWith('/') && ind.length < 4) walk(p + '/' + e.slice(0, -1), ind + '  '); }); out(cwd, 'b'); walk(cwd, '  '); }
 
-function tokenize(s) { const t = []; let cur = '', q = null; for (const ch of s) { if (q) { if (ch === q) q = null; else cur += ch; } else if (ch === '"' || ch === "'") q = ch; else if (/\s/.test(ch)) { if (cur) { t.push(cur); cur = ''; } } else cur += ch; } if (cur) t.push(cur); return t; }
-function splitAnd(s) { const parts = []; let cur = '', q = null; for (let i = 0; i < s.length; i++) { const ch = s[i]; if (q) { if (ch === q) q = null; cur += ch; } else if (ch === '"' || ch === "'") { q = ch; cur += ch; } else if (ch === '&' && s[i + 1] === '&') { parts.push(cur); cur = ''; i++; } else cur += ch; } parts.push(cur); return parts.map((p) => p.trim()).filter(Boolean); }
 const HEADS = ['help', 'clear', 'ls', 'cd', 'pwd', 'cat', 'tree', 'git', 'kubectl', 'k', 'argocd', 'gh', 'approve', 'hint', 'history', 'whoami', 'missions', 'terraform', 'exit', 'sudo', 'rm', 'vim', 'nano'];
-function lev(a, b) { const d = Array.from({ length: a.length + 1 }, (_, i) => [i]); for (let j = 1; j <= b.length; j++) d[0][j] = j; for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); return d[a.length][b.length]; }
 
 async function exec1(line) {
   const a = tokenize(line); let h = a[0]; if (!h) return true;
@@ -1274,8 +629,8 @@ async function exec1(line) {
     case 'rm': out('nice try. Read-only demo. 🙂', 'r'); return false;
     case 'exit': out('there is no exit from on-call 😄  (use the "exit → watch the demo" button)', 'a'); return true;
     default: {
-      const best = HEADS.map((x) => [x, lev(h, x)]).sort((p, q) => p[1] - q[1])[0];
-      out(`zsh: command not found: ${h}` + (best[1] <= 2 ? `   did you mean "${best[0]}"?` : '   (type help)'), 'r'); return false;
+      const best = suggest(h, HEADS);
+      out(`zsh: command not found: ${h}` + (best ? `   did you mean "${best}"?` : '   (type help)'), 'r'); return false;
     }
   }
 }
@@ -1306,7 +661,7 @@ function chipsFor() {
   if (!r) c.push('cd app', 'cd infra', 'cd gitops', 'kubectl get pods -A', 'help');
   else { const st = GIT[r].st; if (st === 'modified') c.push('git status', 'git diff', 'git add .'); if (st === 'staged') c.push('git commit -m "my first change"'); if (st === 'committed') c.push('git push'); c.push('ls', 'cd ..'); }
   c.push('kubectl argo rollouts get rollout backend-prod -n prod', 'hint');
-  $('chips2').innerHTML = ''; [...new Set(c)].slice(0, 7).forEach((t) => { const b = document.createElement('button'); b.textContent = t; b.onclick = () => { if (!ST.busy || !t.startsWith('git push')) execLine(t); $('plIn').focus(); }; $('chips2').append(b); });
+  $('chips2').innerHTML = ''; [...new Set(c)].slice(0, 7).forEach((t) => { const b = document.createElement('button'); b.textContent = t; b.onclick = () => { if (!ST.busy || !t.startsWith('git push')) bg(execLine(t)); $('plIn').focus(); }; $('chips2').append(b); });
 }
 function completeTab(v) {
   const parts = v.split(' '), last = parts.pop(); let cands;
@@ -1369,10 +724,10 @@ document.addEventListener('keydown', (e) => {
 });
 
 /* ---------- hero (sample data) ---------- */
-const spk = Array.from({ length: 40 }, () => 8 + Math.random() * 10);
+const spk = Array.from({ length: 40 }, () => 8 + Math.random() * 10); // NOSONAR: sample sparkline before live data, not security
 function drawSpark() { $('hSpark').setAttribute('points', spk.map((v, i) => `${i * 7.7},${26 - v}`).join(' ')); }
-setInterval(() => { if (LIVE.on || $('hero').classList.contains('asleepHero')) return; spk.shift(); spk.push(Math.max(3, Math.min(23, spk[spk.length - 1] + (Math.random() - .5) * 5))); drawSpark();
-  txt('mRps', (11 + Math.random() * 3).toFixed(1)); txt('mP95', `${10 + Math.round(Math.random() * 3)} ms`); }, 1500);
+setInterval(() => { if (LIVE.on || $('hero').classList.contains('asleepHero')) return; spk.shift(); spk.push(Math.max(3, Math.min(23, spk[spk.length - 1] + (Math.random() - .5) * 5))); drawSpark(); // NOSONAR: sample animation, not security
+  txt('mRps', (11 + Math.random() * 3).toFixed(1)); txt('mP95', `${10 + Math.round(Math.random() * 3)} ms`); }, 1500); // NOSONAR: sample numbers, not security
 drawSpark();
 document.querySelectorAll('[data-h]').forEach((b) => b.onclick = () => {
   const sleepy = b.dataset.h === 'asleep'; document.querySelectorAll('[data-h]').forEach((x) => x.classList.toggle('on', x === b));
@@ -1385,13 +740,13 @@ document.querySelectorAll('[data-h]').forEach((b) => b.onclick = () => {
 
 /* ---------- live data: /api/platform (Prometheus, fixed queries) + GitHub API ---------- */
 // Sample values above stay only until real data arrives. Nothing fake is ever labelled LIVE.
-const LIVE = { on: false, env: location.hostname.startsWith('dev.') ? 'dev' : 'prod' };
+const LIVE = { on: false, env: envFor(location.hostname) };
 const COMMIT = 'https://github.com/Ntnick-22/eks-platform-app/commit/';
-const hhmm = (sec) => new Date(sec * 1000).toISOString().slice(11, 16);
 function setLabelText(el, text) { const t = [...el.childNodes].filter((n) => n.nodeType === 3).pop(); if (t) t.textContent = text; }
 function setCommit(id, sha) { const a = $(id); if (!a || !sha) return; a.textContent = sha; a.href = COMMIT + sha; }
 function showLive(d) {
-  const e = d.envs[LIVE.env]; if (!e) return;
+  const v = liveView(d, LIVE.env); if (!v) return;
+  const e = d.envs[LIVE.env];
   if (!LIVE.on) {
     LIVE.on = true;
     const lab = document.querySelector('#hero .hrow .label'); lab.className = 'label live';
@@ -1403,13 +758,13 @@ function showLive(d) {
     $('mRps').nextElementSibling.textContent = 'req / min'; $('mPods').nextElementSibling.textContent = 'pods ready';
     spk.fill(0);
   }
-  document.querySelector('#hero .hrow .label').textContent = `${d.stale ? 'STALE' : 'LIVE'} · ${hhmm(d.updated)} UTC`;
+  document.querySelector('#hero .hrow .label').textContent = v.label;
   txt('hState', 'cluster awake');
-  txt('hSince', `${d.cluster.awake_since ? `up since ${hhmm(d.cluster.awake_since)} UTC · ` : ''}${d.cluster.nodes} nodes · sleeps at 22:00 UTC`);
-  setCommit('hFe', e.frontend.version); setCommit('hBe', e.backend.version);
-  txt('hFeS', `${e.frontend.pods} pods ready`); txt('hBeS', `${e.backend.pods} pods ready`);
-  txt('mRps', e.requests_per_min.toFixed(1)); txt('mP95', e.p95_ms == null ? '—' : `${Math.round(e.p95_ms)} ms`);
-  txt('m5xx', e.error_pct == null ? '—' : `${e.error_pct.toFixed(2)}%`); txt('mPods', String(e.frontend.pods + e.backend.pods));
+  txt('hSince', v.since);
+  setCommit('hFe', v.frontendVersion); setCommit('hBe', v.backendVersion);
+  txt('hFeS', v.frontendPods); txt('hBeS', v.backendPods);
+  txt('mRps', v.requestsPerMin); txt('mP95', v.p95);
+  txt('m5xx', v.errors); txt('mPods', v.podsTotal);
   spk.shift(); spk.push(e.requests_per_min); const top = Math.max(...spk, 1);
   $('hSpark').setAttribute('points', spk.map((v, i) => `${i * 7.7},${25 - (v / top) * 22}`).join(' '));
 }
@@ -1417,11 +772,11 @@ async function pollPlatform() {
   try { const r = await fetch('/api/platform', { cache: 'no-store' }); if (r.ok) { const d = await r.json(); if (d.available) showLive(d); } }
   catch { /* offline or old backend: keep the sample */ }
 }
-pollPlatform(); setInterval(pollPlatform, 30000);
+bg(pollPlatform()); setInterval(() => bg(pollPlatform()), 30000);
 
 // Latest commit on main per public repo. Unauthenticated GitHub API: 60 calls/hour per visitor,
 // so answers are kept 10 min in sessionStorage. Private repos (gitops, for now) stay a snapshot.
-async function gh(path) {
+async function ghApi(path) {
   const key = `gh:${path}`; const hit = JSON.parse(sessionStorage.getItem(key) || 'null');
   if (hit && Date.now() - hit.at < 600000) return hit.data;
   const r = await fetch(`https://api.github.com/repos/Ntnick-22/${path}`, { headers: { Accept: 'application/vnd.github+json' } });
@@ -1434,20 +789,18 @@ async function latestOnMain() {
     const repo = a.href.split('/')[4];
     if (repo === 'eks-platform-gitops') { a.querySelector('em').textContent = 'private · snapshot'; continue; }
     try {
-      const c = await gh(`${repo}/commits/main`);
-      const runs = (await gh(`${repo}/commits/${c.sha}/check-runs?per_page=100`)).check_runs || [];
-      let ci = '✓ CI';
-      if (runs.some((x) => ['failure', 'timed_out', 'cancelled'].includes(x.conclusion))) ci = '✕ CI';
-      if (runs.some((x) => x.status !== 'completed')) ci = '… CI running';
+      const c = await ghApi(`${repo}/commits/main`);
+      const runs = (await ghApi(`${repo}/commits/${c.sha}/check-runs?per_page=100`)).check_runs || [];
+      const ci = ciStatus(runs);
       a.href = c.html_url; a.querySelector('code').textContent = c.sha.slice(0, 7);
-      a.querySelector('span').textContent = c.commit.message.split('\n').find((l) => l.trim() && !l.startsWith('Merge pull request'))?.trim() || c.commit.message.split('\n')[0];
+      a.querySelector('span').textContent = commitTitle(c.commit.message);
       a.querySelector('i').textContent = c.commit.committer.date.slice(0, 10); a.querySelector('em').textContent = ci;
       live++;
     } catch { /* rate limit or offline: keep the snapshot row */ }
   }
   if (live) { const lab = document.querySelector('.latest').previousElementSibling.querySelector('.label'); lab.className = 'label live'; lab.textContent = 'LIVE · GitHub API · gitops is private for now'; }
 }
-latestOnMain();
+bg(latestOnMain());
 
 /* ---------- leave a message (UI only) ---------- */
 const radios = document.querySelectorAll('input[name="vis"]');
@@ -1625,13 +978,11 @@ const STACK_GROUPS = [
     ['bell', 'bell', 'e8eef8', 'Alertmanager', 'alerts → SNS', 'am'],
   ]],
   ['App', '', [
-    ['react', 'react', '61DAFB', 'React', 'frontend', 'repo-app'],
+    ['vite', 'vite', '9135FF', 'Vite + JavaScript', 'frontend, no framework', 'repo-app'],
     ['flask', 'flask', 'e8eef8', 'Flask', 'backend API', 'repo-app'],
     ['postgresql', 'postgresql', '6b8cff', 'PostgreSQL', 'database', 'rds'],
   ]],
 ];
-const STACK_ICON = Object.fromEntries(STACK_GROUPS.flatMap((g) => g[2]).map((t) => [t[0], t]));
-const FEATURES = ['GitOps with Argo CD', 'Canary + blue-green releases', 'Signed images', 'No long-lived keys', 'Destroyed nightly, rebuilt daily', 'Metrics, logs, alerts'];
 $('stack').outerHTML = `<footer class="foot" id="stack">
   <div class="foot-top">
     <div><h3>myeks</h3><p>A personal platform engineering project on AWS EKS. Built to learn how production teams ship: by building it end to end, breaking it, and writing down what broke.</p></div>
@@ -1729,8 +1080,8 @@ const INFO = {
     keep: [['app repo', 'backend.yml · frontend.yml · sonar.yml · repo-checks.yml: ruff, pytest, ESLint, Vitest, Trivy, SonarQube, gitleaks, hadolint.'], ['gitops repo', 'charts.yml (render, Kyverno, rollouts lint) · promote.yml (dev → prod).'], ['infra repo', 'plan on PR · apply with approval · nightly destroy · tflint + Trivy.']],
     term: [['gh run list -L 3'], '✓ backend   main  push   2m20s', '✓ sonar     main  push   1m47s'], facts: ['Every third-party action pinned to a commit SHA', 'Dependabot keeps actions and packages up to date'] },
   'repo-app': { eyebrow: '// github.com/Ntnick-22/eks-platform-app', title: 'The app repo',
-    why: 'A small React frontend and a Flask backend. The point is not the app: it is everything around it.',
-    keep: [['frontend/', 'React 19 + Vite, served by unprivileged nginx.'], ['backend/', 'Flask + Gunicorn, PostgreSQL, /api/health, /metrics. 24 tests, 96% coverage.'], ['.github/', 'CI: test → scan → build → sign → SBOM → dev tag.']], term: [['git log --oneline -2'], '12a191c Merge pull request #20 …', 'f5833cf Merge pull request #19 …'], facts: [] },
+    why: 'A plain JavaScript frontend (this page) and a Flask backend. The point is not the app: it is everything around it.',
+    keep: [['frontend/', 'This page: Vite + plain JavaScript modules, Vitest, served by unprivileged nginx.'], ['backend/', 'Flask + Gunicorn, PostgreSQL, /api/health, /metrics. 24 tests, 96% coverage.'], ['.github/', 'CI: test → scan → build → sign → SBOM → dev tag.']], term: [['git log --oneline -2'], '12a191c Merge pull request #20 …', 'f5833cf Merge pull request #19 …'], facts: [] },
   'repo-infra': { eyebrow: '// github.com/Ntnick-22/eks-platform-infra', title: 'The infra repo',
     why: 'All AWS in Terraform, split into five small layers that talk through SSM instead of one huge state.',
     keep: [['00_bootstrap', 'state + Loki buckets, ECR, DNS + cert, CI roles, budget, secrets. Persistent.'], ['01 → 04', 'network · eks · platform (Argo CD, controllers) · data (RDS). Rebuilt daily.'], ['modules/', 'network, eks_cluster, s3_bucket_secure, pod_identity_role, github_oidc_role …']], term: [['ls live/'], '00_bootstrap  01_network  02_eks  03_platform  04_data'], facts: ['19 accepted Trivy risks, each with a reason'] },
@@ -1758,6 +1109,3 @@ document.querySelectorAll('.tech[data-info]').forEach((t) => t.onclick = () => o
 $('hDb').closest('.hcard').addEventListener('click', () => openInfo('rds'));
 
 renderMissions(); GIT = freshGit(); select('app');
-</script>
-</body>
-</html>

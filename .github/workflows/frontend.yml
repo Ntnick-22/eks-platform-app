@@ -54,7 +54,7 @@ jobs:
       - name: Audit dependencies (fail on high or critical)
         run: docker run --rm frontend-deps npm audit --audit-level=high
 
-      # Components rendered in jsdom against a mocked API: status, users, register success and 409
+      # The page's logic (src/platform/lib): terminal parsing, live-data texts, GitHub rows
       - name: Unit tests (Vitest)
         run: docker run --rm frontend-deps npm test
 
@@ -129,11 +129,16 @@ jobs:
           curl -fsS http://localhost:8080/healthz
           # The app shell, with its security headers and no caching (users get new asset names after a deploy)
           curl -fsS -D headers.txt -o index.html http://localhost:8080/
-          grep -q '<div id="root">' index.html
+          grep -q 'id="root"' index.html
+          grep -q '<title>myeks — platform console</title>' index.html
           grep -qi '^x-content-type-options: nosniff' headers.txt
           grep -qi '^cache-control: no-cache' headers.txt
-          # A client-side route falls back to the app instead of 404
-          curl -fsS http://localhost:8080/some/route | grep -q '<div id="root">'
+          # The page's bundled script is served (Vite names it /assets/index-<hash>.js)
+          JS=$(grep -o '/assets/index-[A-Za-z0-9_-]*\.js' index.html)
+          curl -fsS "http://localhost:8080$JS" | grep -q 'api/platform'
+          # A client-side route, and the old /platform.html link, fall back to the page instead of 404
+          curl -fsS http://localhost:8080/some/route | grep -q 'id="root"'
+          curl -fsS http://localhost:8080/platform.html | grep -q 'id="root"'
           echo "smoke test passed"
 
       - name: Logs of the smoke-test container

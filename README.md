@@ -1,6 +1,6 @@
 # EKS Platform: a small app, run the way production platforms run
 
-A personal learning project: a deliberately simple web app (React + Flask + PostgreSQL) deployed
+A personal learning project: a deliberately simple web app (plain JavaScript + Flask + PostgreSQL) deployed
 on **Amazon EKS** with the practices real platform teams use: infrastructure as code, GitOps,
 progressive delivery, policy enforcement, observability and a signed software supply chain.
 
@@ -48,7 +48,7 @@ flowchart LR
 
 | Part | Stack |
 |---|---|
-| Frontend | React + Vite, served by `nginx-unprivileged` (non-root, read-only filesystem) |
+| Frontend | The platform console: Vite + plain JavaScript modules (no framework), served by `nginx-unprivileged` (non-root, read-only filesystem) |
 | Backend | Python 3.12, Flask + gunicorn, Prometheus metrics, health and readiness endpoints |
 | Database | PostgreSQL 17 everywhere: a container locally and in CI, an in-cluster instance for `dev`, **Amazon RDS** for `prod` |
 
@@ -59,7 +59,7 @@ All workflows are in `.github/workflows/`, split by trigger and permission.
 **Every pull request**
 - Backend: `hadolint`, **ruff** (lint, format, security rules), **pip-audit**, **pytest against a
   real PostgreSQL** with a 90% coverage gate.
-- Frontend: `hadolint`, eslint, `npm audit`, **Vitest** component tests.
+- Frontend: `hadolint`, eslint, `npm audit`, **Vitest** tests of the page's logic (terminal parsing, live-data texts).
 - **SonarQube Cloud** quality gate (new code: no bugs or vulnerabilities, ≥ 80% coverage).
 - **Gitleaks** secret scan of the whole repository.
 

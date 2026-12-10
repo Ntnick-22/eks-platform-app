@@ -1,4 +1,4 @@
-# Stage 1: build the React app (static files in /app/dist)
+# Stage 1: build the page (Vite bundles index.html + src/ into static files in /app/dist)
 FROM node:22-alpine AS build
 
 WORKDIR /app
