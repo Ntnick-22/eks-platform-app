@@ -3,14 +3,29 @@
 import { line, map, steps } from "./engine.js";
 import { QUANTITY_ERROR, parseCpu, parseMemory } from "./quantity.js";
 
+// ---------- compact content: objectives, map stages, files ----------
+// goals("code: add the version", …) → [{ id: "code", text: "add the version" }, …]
+const goals = (...list) => list.map((g) => ({ id: g.slice(0, g.indexOf(": ")), text: g.slice(g.indexOf(": ") + 2) }));
+// stages("code:Code:✎", …) → [["code", "Code", "✎"], …]  (id, label, icon on the mini map)
+const stages = (...list) => list.map((st) => st.split(":"));
+// A file as its real text. ⟦slot⟧ = an editable value. Lines after a "⟪flag⟫" line stay
+// hidden until that flag is set (e.g. the resources block appears once Kyverno has failed).
+function file(repo, text, slots, extra = {}) {
+  const lines = [];
+  let when = null;
+  for (const t of text.split("\n")) {
+    const m = /^⟪(\w+)⟫$/.exec(t);
+    if (m) when = m[1];
+    else lines.push(when ? { t, when } : { t });
+  }
+  return { repo, lines, slots, ...extra };
+}
+
 const DEV = "dev.eks.nt-nick.link";
 const PROD = "eks.nt-nick.link";
 const STABLE = "7d600d5";
 
-const APP_MAP = [
-  ["code", "Code", "✎"], ["git", "Git", "⑂"], ["ci", "CI", "⚙"], ["registry", "ECR", "▣"],
-  ["argo", "Argo CD", "⟳"], ["dev", "Dev", "◇"], ["prod", "Prod", "☸"],
-];
+const APP_MAP = stages("code:Code:✎", "git:Git:⑂", "ci:CI:⚙", "registry:ECR:▣", "argo:Argo CD:⟳", "dev:Dev:◇", "prod:Prod:☸");
 
 // Canary in prod (backend values: 1 pod + quick check → 20% → 5-min bake → 50% → 100%)
 function canary(sha, w = 600) {
@@ -109,27 +124,22 @@ const ship = {
   map: APP_MAP,
   commands: ["curl", "gh"],
   help: ["curl https://dev.eks.nt-nick.link/api/health · gh workflow run promote.yml · gh pr merge"],
-  objectives: [
-    { id: "code", text: "add the version to /api/health" },
-    { id: "ci", text: "push: CI tests, scans, signs" },
-    { id: "verify", text: "check it in dev" },
-    { id: "promote", text: "promote to prod (you are the human gate)" },
-    { id: "live", text: "canary passes: 100% of users" },
-  ],
+  objectives: goals(
+    "code: add the version to /api/health",
+    "ci: push: CI tests, scans, signs",
+    "verify: check it in dev",
+    "promote: promote to prod (you are the human gate)",
+    "live: canary passes: 100% of users",
+  ),
   files: {
-    "backend/app.py": {
-      repo: "app",
-      lines: [
-        { t: '@app.get("/api/health")' },
-        { t: "def health():" },
-        { t: "    return jsonify({" },
-        { t: '        "status": "ok",' },
-        { t: '        "database": db_status,' },
-        { t: '        "pod": socket.gethostname(),' },
-        { t: '        "version": ⟦version⟧,  # ✎ TICKET-142: the release, from the APP_VERSION env var' },
-        { t: "    })" },
-      ],
-      slots: {
+    "backend/app.py": file("app", `@app.get("/api/health")
+def health():
+    return jsonify({
+        "status": "ok",
+        "database": db_status,
+        "pod": socket.gethostname(),
+        "version": ⟦version⟧,  # ✎ TICKET-142: the release, from the APP_VERSION env var
+    })`, {
         version: {
           value: "None",
           hint: 'Python that reads the APP_VERSION env var, e.g. os.environ.get("APP_VERSION", "dev")',
@@ -141,8 +151,7 @@ const ship = {
             return 'the release is in the APP_VERSION env var: os.environ.get("APP_VERSION", "dev")';
           },
         },
-      },
-    },
+      }),
   },
   onSave: (g) => [...g.complete("code"), map("code", "ok")],
   onPush(g) {
@@ -167,7 +176,6 @@ const ship = {
 };
 
 // ---------------------------------------------------------------- 2 · launch day
-const W = (t, when) => ({ t, when });
 const launch = {
   id: "launch",
   role: "Platform engineer",
@@ -178,26 +186,21 @@ const launch = {
   repos: ["gitops"],
   sha: "e5f6a7b",
   branch: { gitops: "launch-day" },
-  map: [["code", "Code", "✎"], ["git", "PR", "⑂"], ["ci", "Lint", "⚙"], ["policy", "Kyverno", "◆"], ["argo", "Argo CD", "⟳"], ["prod", "Prod", "☸"]],
+  map: stages("code:Code:✎", "git:PR:⑂", "ci:Lint:⚙", "policy:Kyverno:◆", "argo:Argo CD:⟳", "prod:Prod:☸"),
   commands: ["gh", "kubectl"],
   help: ["gh pr merge · kubectl get hpa -n prod · kubectl get pods -n prod"],
-  objectives: [
-    { id: "scale", text: "raise maxReplicas to 8" },
-    { id: "policy", text: "pass the policy check in CI" },
-    { id: "synced", text: "merge: Argo CD syncs prod" },
-    { id: "verify", text: "check the autoscaler in prod" },
-  ],
+  objectives: goals(
+    "scale: raise maxReplicas to 8",
+    "policy: pass the policy check in CI",
+    "synced: merge: Argo CD syncs prod",
+    "verify: check the autoscaler in prod",
+  ),
   files: {
-    "helm-charts/backend/values-prod.yaml": {
-      repo: "gitops",
-      lines: [
-        { t: "autoscaling:" },
-        { t: "  enabled: true" },
-        { t: "  minReplicas: 2" },
-        { t: "  maxReplicas: ⟦max⟧   # ✎ TICKET-201: launch day, allow up to 8 pods" },
-        { t: "  targetCPUUtilizationPercentage: 70" },
-      ],
-      slots: {
+    "helm-charts/backend/values-prod.yaml": file("gitops", `autoscaling:
+  enabled: true
+  minReplicas: 2
+  maxReplicas: ⟦max⟧   # ✎ TICKET-201: launch day, allow up to 8 pods
+  targetCPUUtilizationPercentage: 70`, {
         max: {
           value: "4",
           hint: "a whole number: the ticket asks for up to 8 pods",
@@ -207,33 +210,27 @@ const launch = {
             [(n) => n !== 8, "the ticket says 8"],
           ]),
         },
-      },
-    },
-    "helm-charts/backend/templates/warmup-job.yaml": {
-      repo: "gitops",
-      isNew: true,
-      lines: [
-        { t: "apiVersion: batch/v1" },
-        { t: "kind: Job" },
-        { t: "metadata:" },
-        { t: "  name: backend-warmup" },
-        { t: "spec:" },
-        { t: "  template:" },
-        { t: "    spec:" },
-        { t: "      restartPolicy: Never" },
-        { t: "      containers:" },
-        { t: "        - name: warmup" },
-        { t: '          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"' },
-        { t: '          command: ["python", "warmup.py"]' },
-        W("          # ✎ Kyverno: every container must say what it needs", "policyFailed"),
-        W("          resources:", "policyFailed"),
-        W("            requests:", "policyFailed"),
-        W("              cpu: ⟦cpu⟧        # e.g. 100m = 0.1 CPU core", "policyFailed"),
-        W("              memory: ⟦memReq⟧  # e.g. 128Mi", "policyFailed"),
-        W("            limits:", "policyFailed"),
-        W("              memory: ⟦memLim⟧  # at least the request", "policyFailed"),
-      ],
-      slots: {
+      }),
+    "helm-charts/backend/templates/warmup-job.yaml": file("gitops", `apiVersion: batch/v1
+kind: Job
+metadata:
+  name: backend-warmup
+spec:
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: warmup
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          command: ["python", "warmup.py"]
+⟪policyFailed⟫
+          # ✎ Kyverno: every container must say what it needs
+          resources:
+            requests:
+              cpu: ⟦cpu⟧        # e.g. 100m = 0.1 CPU core
+              memory: ⟦memReq⟧  # e.g. 128Mi
+            limits:
+              memory: ⟦memLim⟧  # at least the request`, {
         cpu: { value: "", hint: "CPU in millicores: 100m = 0.1 core is enough for a small job", check: (v) => (parseCpu(v) == null ? `cpu: ${QUANTITY_ERROR}   (e.g. 100m or 0.5)` : parseCpu(v) > 2000 ? "more than a whole node: 100m is plenty" : null) },
         memReq: { value: "", hint: "memory with a Kubernetes unit, Mi or Gi (e.g. 128Mi), not MB", check: (v) => memCheck(v) },
         memLim: {
@@ -241,8 +238,7 @@ const launch = {
           hint: "the most it may use: at least the request, e.g. 256Mi",
           check: (v, all) => memCheck(v) || (parseMemory(v) < (parseMemory(all.memReq) || 0) ? "limits.memory must be ≥ requests.memory" : null),
         },
-      },
-    },
+      }, { isNew: true }),
   },
   onSave(g, path) {
     if (path.endsWith("values-prod.yaml")) return [...g.complete("scale"), map("code", "ok")];
@@ -328,26 +324,21 @@ const storage = {
   repos: ["infra"],
   sha: "c0ffee1",
   branch: { infra: "rds-storage" },
-  map: [["code", "Code", "✎"], ["git", "PR", "⑂"], ["plan", "Plan", "≡"], ["approve", "Approve", "⏸"], ["apply", "Apply", "⚙"], ["aws", "AWS", "☁"]],
+  map: stages("code:Code:✎", "git:PR:⑂", "plan:Plan:≡", "approve:Approve:⏸", "apply:Apply:⚙", "aws:AWS:☁"),
   commands: ["gh", "approve", "aws", "terraform"],
   help: ["gh pr merge · approve · aws rds describe-db-instances"],
-  objectives: [
-    { id: "edit", text: "raise allocated_storage_gb to 30" },
-    { id: "plan", text: "get a safe plan: 0 to destroy" },
-    { id: "apply", text: "merge and approve the apply" },
-    { id: "verify", text: "check the disk in AWS" },
-  ],
+  objectives: goals(
+    "edit: raise allocated_storage_gb to 30",
+    "plan: get a safe plan: 0 to destroy",
+    "apply: merge and approve the apply",
+    "verify: check the disk in AWS",
+  ),
   files: {
-    "live/04_data/terraform.tfvars": {
-      repo: "infra",
-      lines: [
-        { t: 'region               = "eu-west-1"' },
-        { t: 'instance_class       = "db.t4g.micro"' },
-        { t: 'postgres_version     = "17.9"' },
-        { t: "allocated_storage_gb = ⟦storage⟧   # ✎ TICKET-317: the disk is 80% full" },
-        { t: "db_name              = ⟦db⟧" },
-      ],
-      slots: {
+    "live/04_data/terraform.tfvars": file("infra", `region               = "eu-west-1"
+instance_class       = "db.t4g.micro"
+postgres_version     = "17.9"
+allocated_storage_gb = ⟦storage⟧   # ✎ TICKET-317: the disk is 80% full
+db_name              = ⟦db⟧`, {
         storage: {
           value: "20",
           hint: "the new disk size in GB: the ticket says 30",
@@ -363,8 +354,7 @@ const storage = {
           hint: 'Alex renamed it. Put back the original name, with quotes: "app"',
           check: (v) => (/^"[a-z_][a-z0-9_]*"$/.test(v) ? null : 'a quoted name, e.g. "app"'),
         },
-      },
-    },
+      }),
   },
   log: { infra: ["e41f0aa (HEAD -> rds-storage) tidy naming (alex)", "833925e (origin/main) feat(platform): Kyverno reads our ECR signatures"] },
   onSave(g) {
@@ -449,13 +439,13 @@ const incident = {
   map: APP_MAP,
   commands: ["kubectl", "k", "curl", "gh"],
   help: ["kubectl argo rollouts get rollout backend-prod -n prod · kubectl logs <pod> -n prod", "git log --oneline · git revert <sha> · gh workflow run promote.yml · gh pr merge"],
-  objectives: [
-    { id: "investigate", text: "look at the rollout" },
-    { id: "cause", text: "find the error in the canary's logs" },
-    { id: "revert", text: "revert the bad commit and push" },
-    { id: "promote", text: "promote the fix to prod" },
-    { id: "verify", text: "check prod is healthy" },
-  ],
+  objectives: goals(
+    "investigate: look at the rollout",
+    "cause: find the error in the canary's logs",
+    "revert: revert the bad commit and push",
+    "promote: promote the fix to prod",
+    "verify: check prod is healthy",
+  ),
   files: {},
   intro: [
     map("prod", "run", "canary"),
