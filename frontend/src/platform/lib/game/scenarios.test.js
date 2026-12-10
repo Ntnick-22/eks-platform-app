@@ -189,3 +189,24 @@ describe("4 · bad release", () => {
     expect(g.done.size).toBe(sc.objectives.length);
   });
 });
+
+describe("Tab completion", () => {
+  it("completes commands, repos, files and git subcommands", () => {
+    const g = new Game(byId("launch"));
+    expect(g.tabComplete("hi").value).toBe("hint ");
+    expect(g.tabComplete("cd g").value).toBe("cd gitops ");
+    g.run("cd gitops");
+    expect(g.tabComplete("edit val").value).toBe("edit values-prod.yaml ");
+    expect(g.tabComplete("git st").value).toBe("git status ");
+  });
+
+  it("lists the options when the start is shared", () => {
+    const r = new Game(byId("ship")).tabComplete("c");
+    expect(r.value).toBe("c");
+    expect(r.options).toEqual(["cat", "cd", "clear", "curl"]);
+  });
+
+  it("leaves unknown input alone", () => {
+    expect(new Game(byId("ship")).tabComplete("zzz")).toEqual({ value: "zzz", options: [] });
+  });
+});

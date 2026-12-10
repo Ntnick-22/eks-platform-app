@@ -117,6 +117,26 @@ export class Game {
     return out;
   }
 
+  // ---------- Tab completion ----------
+  // → { value: the new input, options: what else matches (shown when Tab can't decide) }
+  tabComplete(input) {
+    const words = input.split(" ");
+    const cur = words.pop();
+    const head = words.filter(Boolean);
+    let pool;
+    if (!head.length) pool = [...COMMON, ...(this.sc.commands || []), "exit"];
+    else if (head[0] === "cd") pool = this.sc.repos;
+    else if (head[0] === "edit" || head[0] === "cat") pool = (this.repo() ? this.repoFiles(this.repo()) : []).map((p) => p.split("/").pop());
+    else if (head[0] === "git" && head.length === 1) pool = ["status", "diff", "add", "commit", "push", "log"];
+    else pool = [];
+    const hits = [...new Set(pool)].filter((w) => w.startsWith(cur)).sort();
+    if (!hits.length) return { value: input, options: [] };
+    if (hits.length === 1) return { value: [...words, hits[0]].join(" ") + " ", options: [] };
+    let common = hits[0];
+    for (const h of hits) while (!h.startsWith(common)) common = common.slice(0, -1);
+    return { value: [...words, common].join(" "), options: hits };
+  }
+
   // ---------- commands ----------
   run(input) {
     if (this.over) return [line("the scenario is over: play again or pick another one", "d")];

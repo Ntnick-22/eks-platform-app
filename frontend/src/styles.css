@@ -82,6 +82,7 @@ svg.flow { width: 100%; height: auto; display: block; }
 .wire.live { stroke: var(--blue); stroke-dasharray: 5 9; animation: dash 1.3s linear infinite; opacity: .7; }
 .wire.scrape { stroke: #E6522C; stroke-dasharray: 2 6; animation: dash 2.6s linear infinite; opacity: .45; }
 .wire.hot { stroke: var(--amber); stroke-dasharray: 7 7; animation: dash .8s linear infinite; }
+.wire.secret { stroke: var(--amber); stroke-dasharray: 3 7; opacity: .55; }
 .wire.badw { stroke: var(--red); stroke-dasharray: 7 7; animation: dash .8s linear infinite; }
 @keyframes dash { to { stroke-dashoffset: -28; } }
 .pod { transition: fill .9s, opacity .9s; }
@@ -372,3 +373,6 @@ a.btn { display: inline-block; }
 .g-slot { font: inherit; color: var(--amber); background: var(--panel2); border: 1px solid var(--amber); border-radius: 5px; padding: 0 6px; }
 .g-slot.bad { border-color: var(--red); color: var(--red); }
 .g-ederr { font: 12px var(--mono); color: var(--red); line-height: 1.7; min-height: 4px; margin-bottom: 10px; }
+
+/* in-page links land below the sticky top bar, not under it */
+#guestbook, #game { scroll-margin-top: 72px; }

@@ -1093,7 +1093,7 @@ const INFO = {
     why: 'Dev updates by itself. Prod changes only when I run promote.yml: it opens a PR that copies the dev tags to prod.',
     keep: [['Input', 'app = all · backend · frontend'], ['Result', 'a PR in the gitops repo; merged = Argo CD syncs prod.']], term: [['gh workflow run promote.yml -f app=all'], '✓ Created workflow_dispatch event'], facts: [] },
 };
-const NODE_INFO = { 'n-s3': 's3', 'n-rds': 'rds', 'n-users': 'dns', albNode: 'alb', 'n-ecr': 'ecr', 'n-argo': 'argo', 'n-ky': 'kyverno', 'n-prom': 'prom',
+const NODE_INFO = { 'n-s3': 's3', 'n-rds': 'rds', 'n-sec': 'secrets', 'n-users': 'dns', albNode: 'alb', 'n-ecr': 'ecr', 'n-argo': 'argo', 'n-ky': 'kyverno', 'n-prom': 'prom',
   'n-graf': 'graf', 'n-loki': 'loki', 'n-am': 'am', 'n-ci': 'ci', 'n-app': 'repo-app', 'n-infra': 'repo-infra', 'n-gitops': 'repo-gitops', 'n-gate': 'gate' };
 function openInfo(key) {
   const x = INFO[key]; if (!x) return; exGen++; setPaused(true);

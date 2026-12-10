@@ -235,6 +235,14 @@ function exit() {
 export function mountGame(h = {}) {
   hooks = h;
   $("gIn").addEventListener("keydown", (e) => {
+    if (e.key === "Tab") {
+      e.preventDefault(); // Tab completes the command, it does not move focus
+      if (!game || busy) return;
+      const r = game.tabComplete($("gIn").value);
+      $("gIn").value = r.value;
+      if (r.options.length) out(r.options.join("   "), "d");
+      return;
+    }
     if (e.key !== "Enter") return;
     const v = $("gIn").value;
     $("gIn").value = "";
