@@ -52,7 +52,7 @@ jobs:
         working-directory: backend
         run: |
           pip install --require-hashes --only-binary :all: -r requirements-dev.txt
-          pytest --cov=app --cov=platform_stats --cov-report=xml:coverage.xml
+          pytest --cov=app --cov=platform_stats --cov=visitors --cov-report=xml:coverage.xml
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:

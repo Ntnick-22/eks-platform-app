@@ -18,6 +18,6 @@ def client():
     # Every test starts with an empty table, so tests can't depend on each other's data
     with backend.get_connection() as conn:
         with conn.cursor() as cur:
-            cur.execute("TRUNCATE users RESTART IDENTITY;")
+            cur.execute("TRUNCATE users, guestbook, play_counts, rate_hits RESTART IDENTITY;")
         conn.commit()
     return backend.app.test_client()

@@ -7,7 +7,9 @@ import psycopg2
 from flask import Flask, g, jsonify, request
 from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, generate_latest
 from psycopg2.extras import RealDictCursor
+from werkzeug.middleware.proxy_fix import ProxyFix
 
+import visitors
 from platform_stats import platform_stats
 
 # No CSRF protection, on purpose (Sonar S4502). CSRF abuses the cookie a browser sends
@@ -15,6 +17,9 @@ from platform_stats import platform_stats
 # bodies (get_json) and sends no CORS headers, so browsers block cross-site JSON/DELETE calls.
 # Revisit if cookie-based auth is ever added.
 app = Flask(__name__)  # NOSONAR
+# Behind exactly one proxy, the ALB: the client's IP is the last X-Forwarded-For entry it adds.
+# x_for=1 trusts that one entry only, so a visitor cannot fake their IP with their own header.
+app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1)
 
 # Prometheus metrics, scraped from /metrics (ServiceMonitor in the gitops chart). Labelled by the
 # route template (/api/users), never the raw URL: one series per endpoint, not per request path.
@@ -115,6 +120,7 @@ def init_db():
                             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
                         );
                     """)
+                    visitors.create_tables(cur)
                 conn.commit()
             return
         except psycopg2.OperationalError:
@@ -124,6 +130,8 @@ def init_db():
 
 
 init_db()
+visitors.init(get_connection)
+app.register_blueprint(visitors.bp)
 
 
 @app.errorhandler(psycopg2.OperationalError)
